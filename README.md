@@ -20,20 +20,63 @@ Lunchmate adalah sistem pemesanan kantin berbasis web dengan banyak Tenant. Cust
 
 Pilihan Admin yang ditampilkan melalui interaksi tambahan pada halaman login hanya membuka UI. Interaksi tersebut bukan autentikasi/otorisasi; backend tetap memeriksa kredensial dan role `ADMIN`. Login Admin memerlukan OTP e-mail yang berlaku satu menit. Tenant tidak menggunakan OTP. Sesi harus diminta login kembali setelah lebih dari 60 menit.
 
-## Alur Pesanan dan Status
+## Alur Bisnis
 
-Satu checkout hanya memuat pesanan untuk satu Tenant. Status pesanan mengikuti urutan dan aturan berikut:
+### Alur Pemesanan Customer
 
-| Status/Aksi | Hasil |
-|---|---|
-| Checkout | Membuat pesanan `Pending` dan membuka sesi QRIS simulasi selama lima menit. Sesi tetap dapat dilanjutkan setelah Customer berpindah halaman. |
-| Pembayaran simulasi berhasil | Mengubah `Pending` menjadi `Ordered`. Nomor antrean belum dibuat pada tahap ini. |
-| Customer membatalkan pembayaran | Mengubah pesanan `Pending` menjadi `Canceled`; pesanan terminal dan tidak memperoleh nomor antrean. |
-| Tenant memproses pesanan | Mengubah `Ordered` menjadi `Processed`, membuat nomor antrean, menampilkannya di Display, dan mengirim nota melalui e-mail. |
-| Tenant menyiapkan pesanan | Mengubah `Processed` menjadi `Ready`, menampilkannya pada kolom Ready, dan memberi notifikasi kepada Customer. |
-| Tenant membatalkan pesanan | Wajib menyertakan alasan; alasan dikirim kepada Customer melalui popup dan e-mail. Refund belum diimplementasikan. |
+Satu pesanan hanya boleh berisi menu dari satu Tenant. Add-on bersifat opsional, dan catatan disimpan untuk setiap item pesanan.
 
-Backend menolak transisi ilegal atau duplikat. Pembayaran QRIS hanya simulasi, bukan integrasi payment gateway. Jangan menganggap atau menyatakan refund telah terjadi.
+```mermaid
+flowchart TD
+    A["Customer mendaftar atau masuk"] --> B["Memilih satu Tenant yang buka"]
+    B --> C["Memilih menu, jumlah, add-on opsional, dan catatan"]
+    C --> D{"Keranjang berisi item?"}
+    D -- "Tidak" --> C
+    D -- "Ya" --> E["Checkout membuat pesanan Pending"]
+    E --> F["Sesi QRIS simulasi berlaku lima menit"]
+    F --> G{"Aksi Customer"}
+    G -- "Simulasikan pembayaran berhasil" --> H["Status menjadi Ordered"]
+    G -- "Batalkan pesanan" --> I["Status menjadi Canceled; tanpa nomor antrean"]
+    G -- "Sesi kedaluwarsa" --> J["Pembayaran tidak dianggap berhasil"]
+    H --> K["Pesanan berbayar tampil pada Tenant"]
+    K --> L{"Aksi Tenant"}
+    L -- "Proses pesanan" --> M["Status menjadi Processed"]
+    M --> N["Sistem membuat nomor antrean"]
+    N --> O["Kirim nota e-mail dan tampilkan tiket di Display Processed"]
+    O --> P["Tenant menandai pesanan Ready"]
+    P --> Q["Tampilkan di Display Ready dan beri notifikasi Customer"]
+    L -- "Batalkan pesanan" --> R["Alasan wajib; kirim popup dan e-mail"]
+    I --> S["Customer dapat melihat status dan nota di History"]
+    Q --> S
+    R --> S
+```
+
+1. Customer memilih Tenant yang sedang buka, lalu menyusun keranjang dari menu Tenant tersebut. Jumlah, pilihan add-on, dan notes per item ikut disimpan.
+2. Checkout membuat order `Pending` dan membuka QRIS dummy selama lima menit. Sesi pembayaran tetap dapat dilanjutkan setelah Customer berpindah halaman. Customer dapat membatalkan order yang belum dibayar; sesi yang kedaluwarsa tidak boleh dianggap sebagai pembayaran sukses.
+3. Aksi **Simulasikan Payment** yang berhasil mengubah `Pending` menjadi `Ordered`. Order berbayar baru terlihat oleh Tenant setelah status ini.
+4. Tenant memproses order `Ordered` menjadi `Processed`. Tepat pada transisi ini, backend membuat ID antrean unik, mencatat perubahan status secara atomik, menampilkan tiket di Display Processed, dan mengirim nota ke e-mail Customer.
+5. Tenant mengubah `Processed` menjadi `Ready`. Tiket muncul pada Display Ready dan Customer menerima notifikasi yang dapat ditutup atau hilang setelah lima detik.
+6. Tenant dapat membatalkan order yang memenuhi syarat dengan mengisi alasan. Sistem menyampaikan alasan melalui popup dan e-mail. Refund tidak termasuk implementasi.
+7. History Customer menampilkan semua order, waktu, Tenant, status, dan nota. Queue ID ditampilkan sebagai `-` sebelum order diproses atau jika Customer membatalkan order yang belum dibayar.
+
+### Alur Pengajuan Tenant dan Login Admin
+
+Calon Tenant mengirim nama Tenant dan e-mail untuk ditinjau Admin. Admin menyetujui atau menolak setiap pengajuan hanya satu kali. Persetujuan membuat Tenant ID unik yang terhubung dengan e-mail pendaftar dan mengirimkan hasilnya melalui e-mail; penolakan wajib menyertakan alasan. Tenant login memakai Tenant ID, e-mail terdaftar, dan password, tanpa OTP.
+
+Admin masuk menggunakan akun tunggal yang diprovisikan secara aman, lalu memverifikasi OTP e-mail yang berlaku satu menit. Interaksi tambahan pada halaman login hanya menampilkan pilihan Admin; backend tetap wajib memverifikasi password, role `ADMIN`, dan OTP.
+
+### Siklus Status Order
+
+| Status awal | Aksi | Status berikutnya | Dampak |
+|---|---|---|---|
+| — | Customer checkout | `Pending` | Membuat order dan sesi QRIS simulasi; belum memiliki queue ID. |
+| `Pending` | Pembayaran simulasi berhasil | `Ordered` | Order berbayar terlihat oleh Tenant; belum memiliki queue ID. |
+| `Pending` | Customer membatalkan | `Canceled` | Order unpaid berakhir tanpa queue ID. |
+| `Ordered` | Tenant memproses | `Processed` | Membuat queue ID dan menampilkan tiket pada Display Processed. |
+| `Processed` | Tenant menyiapkan | `Ready` | Menampilkan tiket pada Display Ready dan memberi notifikasi Customer. |
+| Status yang dapat dibatalkan | Tenant membatalkan dengan alasan | `Canceled` | Mengirim alasan melalui popup dan e-mail; tidak melakukan refund. |
+
+`Canceled` adalah status terminal. Backend menolak transisi ilegal dan konfirmasi pembayaran duplikat. Pembayaran QRIS hanya simulasi, bukan integrasi payment gateway; jangan menganggap atau menyatakan refund telah terjadi.
 
 ## Aturan Tenant, Antrean, dan Display
 
