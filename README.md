@@ -1,4 +1,6 @@
-# Kelompok 7 - Lunchmate
+# Lunchmate
+
+Lunchmate adalah sistem pemesanan kantin berbasis web dengan banyak Tenant. Customer memesan dari satu Tenant per pesanan, menggunakan simulasi QRIS, lalu memantau status dan nomor antrean. `FEATURES.md` adalah sumber kebutuhan fungsional; [PRD.md](./PRD.md) mencatat progres implementasi dan pembagian kerja.
 
 ## Anggota Kelompok
 
@@ -9,102 +11,112 @@
 | Rido Patra Yudhistira Edwin | 5027251120 |
 | Bayu Kurniawan | 5027241055 |
 
-## Menjalankan Login dan API
+## Peran dan Fitur
 
-1. Buat file `.env` lokal (jangan commit) dengan `DATABASE_URL` untuk migrasi, `DATABASE_URL_POOLED` untuk runtime, `JWT_SECRET` acak minimal 32 karakter, serta `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, dan `MAIL_FROM` untuk OTP Admin.
-2. Jalankan API dari root proyek dengan `npm run api:dev`.
-3. Di terminal lain, jalankan frontend dengan `cd frontend` lalu `npm run dev`.
-4. Buat satu akun Admin secara interaktif dengan `npm run admin:provision`. Password dimasukkan tanpa ditampilkan dan perintah akan menolak jika akun Admin sudah ada.
+- **Customer (`USER`)**: mendaftar dengan nama, e-mail unik, dan password; mencari Tenant/menu; memilih add-on opsional; menambahkan catatan per item; checkout ke satu Tenant; membayar secara simulasi; membatalkan pesanan yang masih `Pending`; dan melihat riwayat serta nota.
+- **Tenant (`TENANT`)**: mengajukan akun untuk ditinjau Admin. Setelah disetujui, Tenant masuk dengan Tenant ID, e-mail terdaftar, dan password. Tenant mengelola menu, add-on, ketersediaan, status stan, pesanan, dan ringkasan finansial.
+- **TV Display**: layar publik tanpa login, bersifat read-only, menampilkan tiket `Processed` dan `Ready`, serta menyediakan kontrol kembali ke halaman login.
+- **Admin (`ADMIN`)**: satu akun yang diprovisikan secara aman; meninjau aplikasi Tenant, mengelola akun dan kategori, memantau transaksi, melihat ringkasan finansial, dan meninjau audit log. Pendaftaran Admin publik tidak tersedia.
 
-SMTP wajib aktif agar login Admin dapat mengirim OTP. Customer dan Tenant tidak memakai OTP; Tenant tetap harus memiliki akun hasil persetujuan Admin.
+Pilihan Admin yang ditampilkan melalui interaksi tambahan pada halaman login hanya membuka UI. Interaksi tersebut bukan autentikasi/otorisasi; backend tetap memeriksa kredensial dan role `ADMIN`. Login Admin memerlukan OTP e-mail yang berlaku satu menit. Tenant tidak menggunakan OTP. Sesi harus diminta login kembali setelah lebih dari 60 menit.
 
-## Alur Bisnis
-# SPESIFIKASI SISTEM & ALUR BISNIS: Lunchmate
+## Alur Pesanan dan Status
 
-### 1. Gambaran Umum & Ilustrasi Alur
-**Lunchmate** adalah aplikasi web layanan pemesanan kantin terintegrasi berbasis multi-tenant untuk mengatasi antrean fisik dan miskomunikasi pesanan antara pembeli dan penjual.
+Satu checkout hanya memuat pesanan untuk satu Tenant. Status pesanan mengikuti urutan dan aturan berikut:
 
-**Ilustrasi Alur:**
-Pembeli (*User*) masuk ke aplikasi, memilih stan makanan (*Tenant*), memilih menu beserta catatan khusus (*notes*), lalu melakukan *checkout*. Sistem menampilkan struk digital dan kode QRIS (simulasi) dengan status awal **`MENUNGGU_PEMBAYARAN`**.
-* Jika pembayaran gagal (**"Gagal Dibayar"**), pesanan berpindah ke status **`DIBATALKAN`** dan alur berhenti tanpa mengubah stok menu.
-* Jika pembayaran berhasil (**"Sukses Dibayar"**), sistem secara atomik mengurangi stok menu, menerbitkan nomor antrian unik sesuai *prefix* tenant (contoh: `CI001`), dan meneruskan pesanan ke layar Penjual (*Tenant*) serta kolom **Sedang Diproses** di **TV Display**.
-* Setelah makanan selesai dimasak, Penjual mengubah status menjadi **`SIAP_DIAMBIL`** sehingga nomor tiket berpindah ke kolom **Siap Diambil** di TV Display hingga pesanan diserahkan kepada pembeli (**`SELESAI`**).
+| Status/Aksi | Hasil |
+|---|---|
+| Checkout | Membuat pesanan `Pending` dan membuka sesi QRIS simulasi selama lima menit. Sesi tetap dapat dilanjutkan setelah Customer berpindah halaman. |
+| Pembayaran simulasi berhasil | Mengubah `Pending` menjadi `Ordered`. Nomor antrean belum dibuat pada tahap ini. |
+| Customer membatalkan pembayaran | Mengubah pesanan `Pending` menjadi `Canceled`; pesanan terminal dan tidak memperoleh nomor antrean. |
+| Tenant memproses pesanan | Mengubah `Ordered` menjadi `Processed`, membuat nomor antrean, menampilkannya di Display, dan mengirim nota melalui e-mail. |
+| Tenant menyiapkan pesanan | Mengubah `Processed` menjadi `Ready`, menampilkannya pada kolom Ready, dan memberi notifikasi kepada Customer. |
+| Tenant membatalkan pesanan | Wajib menyertakan alasan; alasan dikirim kepada Customer melalui popup dan e-mail. Refund belum diimplementasikan. |
 
----
+Backend menolak transisi ilegal atau duplikat. Pembayaran QRIS hanya simulasi, bukan integrasi payment gateway. Jangan menganggap atau menyatakan refund telah terjadi.
 
-### 2. Hak Akses Pengguna (Role Access Control)
-Sistem mewajibkan autentikasi berbasis JWT (*email* & *password*, di mana satu email hanya dapat digunakan untuk satu akun) dengan pembagian 4 peran (*role*):
+## Aturan Tenant, Antrean, dan Display
 
-* **Login sebagai `USER` (Pembeli):**
-  * `/kantin` — Halaman daftar tenant & eksplorasi menu.
-  * `/tenant/:id` — Halaman detail menu tenant & tambah ke keranjang.
-  * `/checkout` & `/orders/:id` — Halaman pembayaran QRIS simulasi, struk digital, dan riwayat pesanan pribadi.
-* **Login sebagai `TENANT` (Penjual):**
-  * `/tenant/dashboard` — Panel tiket pesanan masuk & kelola status masakan.
-  * `/tenant/menus` — Operasi CRUD menu milik tenant sendiri.
-* **Login sebagai `TV_DISPLAY` (Layar Monitor Kantin):**
-  * `/tv-display` — Layar pantauan antrian *real-time* (*Sedang Diproses* vs *Siap Diambil*).
-* **Login sebagai `ADMIN` (Pengelola Sistem):**
-  * `/admin/dashboard` — Dashboard monitoring global & audit log transaksi.
-  * `/admin/tenants` — Manajemen akun tenant, akun TV Display, dan pengaturan *prefix* 2 huruf unik.
-  * `/admin/categories` — Operasi CRUD kategori/tag makanan global.
+- Tenant ditutup secara default pada pukul 19.00–07.00 dan tidak dapat dibuka selama jam tersebut.
+- Prefix antrean Tenant harus unik dan terdiri dari tepat dua huruf kapital (`/^[A-Z]{2}$/`). Nomor antrean berformat `GC001` dan dibuat **hanya** ketika status berubah dari `Ordered` menjadi `Processed`.
+- Urutan antrean direset ke `001` pada pukul 19.00 setiap hari.
+- Display menampilkan hingga tiga tiket `Processed` terbaru dan tiga tiket yang paling baru berubah menjadi `Ready`, lalu memperbarui data setiap 3–5 detik.
+- Tiket pada Display memiliki batas tampil lima menit sesuai `FEATURES.md`. Habisnya waktu tampil tidak mengubah status pesanan yang tersimpan.
+- Customer dapat melihat status, waktu pemesanan, Tenant, dan nota pada riwayat. Nomor antrean ditampilkan sebagai `-` sebelum pesanan diproses atau jika Customer membatalkan pesanan yang belum dibayar.
 
----
+## Arsitektur
 
-### 3. Ketentuan Teknis & Arsitektur
-* **Frontend:** React (React Router, `useState`, `useEffect`, Fetch API) dengan Tailwind CSS. Wajib menangani state *loading*, *empty state*, dan pesan error validasi dari API.
-* **Backend:** Node.js & ExpressJS dengan operasi CRUD lengkap, mendukung pencarian (*search*), filter, pengurutan (*sorting*), dan *pagination* pada endpoint utama.
-* **Database:** PostgreSQL dengan Prisma ORM. Wajib menerapkan `prisma.$transaction` untuk aksi perubahan data majemuk (pembayaran sukses $\rightarrow$ potong stok + terbitkan nomor antrian + catat log audit).
+- **Frontend:** React, TypeScript, Vite, React Router, Tailwind CSS, dan Fetch API. View yang mengambil data menangani loading, empty, dan error/API validation state.
+- **Backend:** Node.js, TypeScript, dan Express 4 dengan pemisahan routes, controllers, dan middleware; validasi input; logging request; serta kontrol akses berbasis role di backend.
+- **Database:** PostgreSQL dengan Prisma 7. Migrasi menggunakan `DATABASE_URL` langsung; koneksi runtime menggunakan `DATABASE_URL_POOLED`.
+- **Transaksi:** perubahan status pesanan dan audit ditulis secara atomik. Penetapan nomor antrean dan transisi ke `Processed` dilakukan dalam transaksi agar nomor tidak terduplikasi.
+- **API daftar:** endpoint utama dirancang mendukung pencarian, filter, pengurutan, dan pagination.
 
----
+## Status Implementasi
 
-### 4. Spesifikasi Fitur & Halaman
+README ini merangkum rancangan produk, bukan klaim bahwa seluruh fitur sudah selesai. Saat ini fondasi database, autentikasi Customer, sebagian alur Tenant/Admin, dan TV Display telah tersedia. Fitur pemesanan Customer, dashboard/menu Tenant, serta sebagian besar manajemen dan pelaporan Admin masih dalam pengerjaan. Rincian terkini ada di [PRD.md](./PRD.md).
 
-#### a. Halaman Autentikasi (`/login` & `/register`)
-* **Registrasi Publik (`/register`):** Pendaftaran mandiri menggunakan nama, email (unik), dan password. Akun yang mendaftar melalui form ini otomatis diberikan *role* **`USER`**. Akun `TENANT` dan `TV_DISPLAY` hanya dapat dibuat secara manual oleh `ADMIN`.
-* **Form Login (`/login`):** Input email dan password dengan indikator *loading state* saat verifikasi kredensial berlangsung.
-* **Auto Redirect & Auth Guard:** Jika kredensial valid, simpan token sesi dan arahkan otomatis ke halaman utama sesuai *role* masing-masing. Pengguna yang belum login akan di-*redirect* paksa ke `/login` saat mencoba mengakses rute terproteksi.
+## Menjalankan Proyek secara Lokal
 
-#### b. Halaman Pembeli (`/kantin`, `/tenant/:id`, `/orders/:id`)
-* **Eksplorasi & Filter Menu:** Menampilkan daftar tenant yang sedang buka (`is_open = true`) beserta daftar menu. Mendukung pencarian nama makanan, filter kategori (opsi diambil dari endpoint backend), dan pengurutan harga.
-* **Keranjang & Catatan Pesanan:** Pembeli dapat menambah/mengurangi kuantitas item, menghapus item, serta mengisi kolom `notes` per item (misal: *"tidak pedas"*, *"es sedikit"*). Apabila keranjang berisi item dari beberapa tenant berbeda, sistem memecahnya menjadi pesanan terpisah per tenant saat *checkout*.
-* **Pembayaran QRIS Simulasi & Struk:**
-  * Saat *checkout*, pesanan dibuat dengan status **`MENUNGGU_PEMBAYARAN`** dan sistem menampilkan rincian struk beserta gambar QR dummy.
-  * Tersedia dua tombol simulasi: **"Sukses Dibayar"** dan **"Gagal Dibayar"**.
-  * **Aturan Transaksi:** Klik **"Sukses Dibayar"** memicu `prisma.$transaction` yang mengecek kecukupan stok, mengurangi stok menu, menghasilkan nomor tiket (`[PREFIX][3-DIGIT]`, misal `CI001`), mengubah status ke **`DIPROSES`**, dan mencatat ke `OrderLogs`. Jika stok tidak mencukupi, seluruh transaksi dibatalkan (*rollback*).
+Buat file `.env` lokal secara manual; file ini tidak boleh di-commit. Isi konfigurasi berikut menggunakan nilai dari environment-mu sendiri:
 
-#### c. Halaman Panel Penjual / Tenant (`/tenant/dashboard`)
-* **Auth & Role Guard:** Hanya dapat diakses oleh akun ber-role `TENANT` dan hanya menampilkan tiket pesanan milik tenant yang bersangkutan.
-* **Manajemen Tiket Pesanan:**
-  * Menampilkan daftar tiket aktif berstatus **`DIPROSES`** lengkap dengan nomor antrian (`CI001`), rincian item, kuantitas, dan `notes` dari pembeli.
-  * **Tombol "Siap Diambil":** Mengubah status tiket dari **`DIPROSES`** menjadi **`SIAP_DIAMBIL`** dan memindahkannya ke daftar siap serah.
-  * **Tombol "Selesai":** Menutup tiket berstatus **`SIAP_DIAMBIL`** menjadi **`SELESAI`** saat makanan telah diambil pembeli.
-  * **Backend Guard:** Mencegah perpindahan status mundur atau memproses ulang tiket yang sudah berstatus `SELESAI` maupun `DIBATALKAN`.
-* **Manajemen Menu (CRUD):** Tenant dapat menambah menu baru, mengubah harga/stok, mengaktifkan/menonaktifkan ketersediaan menu, dan memilih kategori (relasi *many-to-many*).
+- `DATABASE_URL`: URL PostgreSQL langsung untuk Prisma migration.
+- `DATABASE_URL_POOLED`: URL PostgreSQL pooled untuk koneksi runtime.
+- `JWT_SECRET`: secret acak minimal 32 karakter.
+- `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, dan `MAIL_FROM`: konfigurasi pengiriman OTP Admin dan e-mail aplikasi.
 
-#### d. Halaman TV Display (`/tv-display`)
-* **Tampilan Split-Screen Real-time:** Layar monitor kantin yang terbagi menjadi dua panel besar:
-  1. **Panel Kiri — Sedang Diproses (`DIPROSES`):** Menampilkan seluruh nomor antrian dari semua tenant yang sedang dimasak, diurutkan berdasarkan waktu masuk tiket (FIFO).
-  2. **Panel Kanan — Siap Diambil (`SIAP_DIAMBIL`):** Menampilkan nomor antrian yang sudah matang dan siap diambil di loket tenant masing-masing.
-* **Auto-Polling & Fullscreen:** Memperbarui data secara otomatis setiap 3–5 detik menggunakan `setInterval` di `useEffect` tanpa *reload* halaman, dilengkapi tombol **Layar Penuh** (JavaScript Fullscreen API).
+Install dependency dari root proyek dan frontend, lalu siapkan database:
 
-#### e. Halaman Dashboard Admin (`/admin/dashboard`)
-* **Dashboard Monitoring Global:** Menampilkan ringkasan metrik seluruh kantin (total transaksi, omzet harian, rekap status pesanan) yang diperbarui secara otomatis.
-* **Manajemen Akun & Master Tenant:**
-  * Form pembuatan akun baru untuk `TENANT` dan `TV_DISPLAY`.
-  * Pengaturan profil Tenant termasuk penetapan **2 Karakter Prefix Unik Non-Angka** (validasi Regex `/^[A-Z]{2}$/` dan pengecekan anti-duplikasi di backend, contoh: `CI` untuk *Chikuro*).
-* **Manajemen Kategori Makanan (CRUD):** Mengelola daftar kategori global yang dipakai sebagai pilihan *dropdown* pada form menu tenant dan filter pembeli.
-* **Audit Log Transaksi:** Tabel riwayat perpindahan status pesanan (`OrderLogs`) dengan dukungan pencarian, filter, dan *pagination*.
+```bash
+npm install
+cd frontend
+npm install
+cd ..
+npm run db:generate
+npm run db:migrate
+```
 
-### 5. Matriks Perpindahan Status (State Machine)
+Jalankan API dan frontend di terminal terpisah:
 
-| Status Awal | Aksi / Pemicu | Status Akhir | Aktor | Efek Sistem / Database |
-| :--- | :--- | :--- | :--- | :--- |
-| *(Baru)* | Checkout keranjang | `MENUNGGU_PEMBAYARAN` | User | Simpan `Orders` & `OrderItems`, `queue_number = null` |
-| `MENUNGGU_PEMBAYARAN` | Klik **"Gagal Dibayar"** | `DIBATALKAN` | User | Catat `OrderLogs`, alur berhenti (stok tidak berubah) |
-| `MENUNGGU_PEMBAYARAN` | Klik **"Sukses Dibayar"** | `DIPROSES` | User | **`$transaction`:** Cek & kurangi `stock`, generate `queue_number` (`CI001`), catat `OrderLogs` |
-| `DIPROSES` | Klik **"Siap Diambil"** | `SIAP_DIAMBIL` | Tenant | Catat `OrderLogs`, nomor pindah ke kolom *Ready* di TV Display |
-| `SIAP_DIAMBIL` | Klik **"Selesai"** | `SELESAI` | Tenant | Catat `OrderLogs`, nomor hilang dari TV Display |
+```bash
+# Terminal 1, dari root proyek
+npm run api:dev
+
+# Terminal 2, dari root proyek
+cd frontend
+npm run dev
+```
+
+Vite meneruskan request `/api` ke API lokal pada port `3001`. Untuk memprovisikan satu akun Admin secara aman, konfigurasi database dan SMTP terlebih dahulu, lalu jalankan sekali dari root:
+
+```bash
+npm run admin:provision
+```
+
+Password Admin dimasukkan secara interaktif dan tidak ditampilkan. Tidak ada kredensial Admin bawaan di source code. OTP Admin tidak dapat diuji end-to-end sampai layanan SMTP dan akun Admin environment tersebut siap.
+
+Pemeriksaan proyek:
+
+```bash
+# Dari root
+npm run typecheck
+
+# Dari frontend
+npm run build
+npm run lint
+```
+
+## Struktur Proyek
+
+- `frontend/` — aplikasi React dan proxy development API.
+- `src/` — Express API, autentikasi, layanan e-mail/OTP, dan TV Display.
+- `prisma/` — schema PostgreSQL dan migration Prisma.
+- `FEATURES.md` — sumber kebutuhan dan rancangan fungsional.
+- `PRD.md` — status progres, kriteria penyelesaian, dan pembagian kerja.
+
+## Di Luar Cakupan
+
+QRIS adalah simulasi; payment gateway sungguhan dan refund tidak termasuk implementasi saat ini. Status Display yang kedaluwarsa juga tidak boleh mengubah status order di database.
 
 ## Entity Relationship Diagram
 
