@@ -1,4 +1,4 @@
-# Kelompok 7 - Smart Canteen
+# Kelompok 7 - Lunchmate
 
 ## Anggota Kelompok
 
@@ -9,11 +9,20 @@
 | Rido Patra Yudhistira Edwin | 5027251120 |
 | Bayu Kurniawan | 5027241055 |
 
+## Menjalankan Login dan API
+
+1. Buat file `.env` lokal (jangan commit) dengan `DATABASE_URL` untuk migrasi, `DATABASE_URL_POOLED` untuk runtime, `JWT_SECRET` acak minimal 32 karakter, serta `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, dan `MAIL_FROM` untuk OTP Admin.
+2. Jalankan API dari root proyek dengan `npm run api:dev`.
+3. Di terminal lain, jalankan frontend dengan `cd frontend` lalu `npm run dev`.
+4. Buat satu akun Admin secara interaktif dengan `npm run admin:provision`. Password dimasukkan tanpa ditampilkan dan perintah akan menolak jika akun Admin sudah ada.
+
+SMTP wajib aktif agar login Admin dapat mengirim OTP. Customer dan Tenant tidak memakai OTP; Tenant tetap harus memiliki akun hasil persetujuan Admin.
+
 ## Alur Bisnis
-# SPESIFIKASI SISTEM & ALUR BISNIS: SPD (Scan, Purchase, Dine)
+# SPESIFIKASI SISTEM & ALUR BISNIS: Lunchmate
 
 ### 1. Gambaran Umum & Ilustrasi Alur
-**SPD (Scan, Purchase, Dine)** adalah aplikasi web layanan pemesanan kantin terintegrasi berbasis multi-tenant untuk mengatasi antrean fisik dan miskomunikasi pesanan antara pembeli dan penjual.
+**Lunchmate** adalah aplikasi web layanan pemesanan kantin terintegrasi berbasis multi-tenant untuk mengatasi antrean fisik dan miskomunikasi pesanan antara pembeli dan penjual.
 
 **Ilustrasi Alur:**
 Pembeli (*User*) masuk ke aplikasi, memilih stan makanan (*Tenant*), memilih menu beserta catatan khusus (*notes*), lalu melakukan *checkout*. Sistem menampilkan struk digital dan kode QRIS (simulasi) dengan status awal **`MENUNGGU_PEMBAYARAN`**.
@@ -101,84 +110,172 @@ Sistem mewajibkan autentikasi berbasis JWT (*email* & *password*, di mana satu e
 
 ```mermaid
 erDiagram
-    USERS ||--o| TENANTS : "mengelola (1:1)"
-    USERS ||--o{ ORDERS : "membuat (1:N)"
-    TENANTS ||--o{ MENUS : "memiliki (1:N)"
-    TENANTS ||--o{ ORDERS : "menerima (1:N)"
-    
-    ORDERS ||--|{ ORDER_ITEMS : "memuat detail (Induk-Detail)"
-    MENUS ||--o{ ORDER_ITEMS : "dipesan dalam (1:N)"
-    ORDERS ||--o{ ORDER_LOGS : "mencatat riwayat (1:N)"
-    
-    MENUS ||--o{ MENU_CATEGORIES : "dikategorikan (M:N)"
-    CATEGORIES ||--o{ MENU_CATEGORIES : "mengelompokkan (M:N)"
+    User ||--o| Tenant : "akun tenant"
+    User ||--o{ Order : "pesanan customer"
+    User o|--o{ TenantApplication : "meninjau"
+    TenantApplication ||--o| Tenant : "aplikasi yang disetujui"
+    Tenant ||--o| TenantQueueCounter : "counter antrean"
+    Tenant ||--o{ Menu : "memiliki"
+    Tenant ||--o{ Order : "menerima"
+    Menu ||--o{ AddOnGroup : "memiliki grup add-on"
+    AddOnGroup ||--o{ AddOnOption : "memiliki opsi"
+    Menu ||--o{ MenuCategory : "relasi kategori"
+    Category ||--o{ MenuCategory : "relasi menu"
+    Order ||--o{ OrderItem : "berisi"
+    Menu o|--o{ OrderItem : "menu asal"
+    OrderItem ||--o{ OrderItemAddon : "pilihan add-on"
+    Order ||--o{ OrderStatusHistory : "riwayat status"
+    User o|--o{ OrderStatusHistory : "aktor perubahan"
+    User ||--o{ AdminOtp : "challenge OTP admin"
+    User ||--o{ AdminAuditLog : "aksi admin"
 
-    USERS {
+    User {
         int id PK
-        string name
-        string email UK "Unique, 1 email 1 akun"
-        string password
-        enum role "ADMIN, TENANT, TV_DISPLAY, USER"
-        datetime created_at
+        text name
+        text email UK
+        text passwordHash
+        UserRole role "USER, TENANT, ADMIN"
+        AccountStatus status "ACTIVE, SUSPENDED"
+        timestamp createdAt
+        timestamp updatedAt
     }
 
-    TENANTS {
+    TenantApplication {
         int id PK
-        int user_id FK "Unique, pemilik akun tenant"
-        string name "Contoh: Chikuro"
-        string prefix UK "2 huruf unik, contoh: CI"
-        string description
-        boolean is_open
-        datetime created_at
+        text applicantName
+        text email
+        ApplicationStatus status "PENDING, APPROVED, REJECTED"
+        timestamp submittedAt
+        timestamp reviewedAt "nullable"
+        text rejectionReason "nullable"
+        int reviewedById FK "nullable"
     }
 
-    MENUS {
+    Tenant {
         int id PK
-        int tenant_id FK
-        string name
-        text description
-        decimal price
-        int stock "Berkurang saat bayar sukses"
-        string image_url
-        boolean is_available
+        text tenantId UK
+        char prefix UK "2 huruf"
+        text name
+        text description "nullable"
+        boolean isOpen
+        int userId FK "unique"
+        int applicationId FK "unique"
+        timestamp createdAt
+        timestamp updatedAt
     }
 
-    CATEGORIES {
-        int id PK
-        string name UK "Contoh: Makanan Berat, Pedas, Minuman"
+    TenantQueueCounter {
+        int tenantId PK
+        int sequence
+        date serviceDate
+        timestamp lastResetAt "nullable"
+        timestamp updatedAt
     }
 
-    MENU_CATEGORIES {
-        int menu_id PK, FK "Tabel penghubung Many-to-Many"
-        int category_id PK, FK
+    Menu {
+        int id PK
+        int tenantId FK
+        text name
+        text description "nullable"
+        int price
+        boolean isAvailable
+        timestamp createdAt
+        timestamp updatedAt
     }
 
-    ORDERS {
+    AddOnGroup {
         int id PK
-        int user_id FK "Pembeli"
-        int tenant_id FK "Tenant tujuan"
-        string queue_number "Null saat unpaid, isi CI001 saat paid"
-        decimal total_price
-        enum status "MENUNGGU_PEMBAYARAN, DIPROSES, SIAP_DIAMBIL, SELESAI, DIBATALKAN"
-        datetime created_at
-        datetime updated_at
+        int menuId FK
+        text category
+        boolean isAvailable
+        timestamp createdAt
+        timestamp updatedAt
     }
 
-    ORDER_ITEMS {
+    AddOnOption {
         int id PK
-        int order_id FK "Induk Order"
-        int menu_id FK
+        int groupId FK
+        text name "unique with groupId"
+        int extraPrice
+        boolean isAvailable
+    }
+
+    Category {
+        int id PK
+        text name UK
+        timestamp createdAt
+        timestamp updatedAt
+    }
+
+    MenuCategory {
+        int menuId PK
+        int categoryId PK
+    }
+
+    Order {
+        text id PK
+        int customerId FK
+        int tenantId FK "part of composite unique with queueDate and queueNumber"
+        OrderStatus status "Pending, Ordered, Processed, Ready, Canceled"
+        int totalPrice
+        int queueNumber "nullable; part of composite unique"
+        date queueDate "nullable; part of composite unique"
+        timestamp qrExpiresAt "nullable"
+        timestamp paidAt "nullable"
+        timestamp processedAt "nullable"
+        timestamp readyAt "nullable"
+        timestamp canceledAt "nullable"
+        text cancellationReason "nullable"
+        timestamp createdAt
+        timestamp updatedAt
+    }
+
+    OrderItem {
+        int id PK
+        text orderId FK
+        int menuId FK "nullable"
+        text menuName
         int quantity
-        decimal price_at_order "Harga saat transaksi"
-        string notes "Catatan pembeli (misal: pedas/tanpa sayur)"
+        int unitPrice
+        text notes "nullable"
     }
 
-    ORDER_LOGS {
+    OrderItemAddon {
         int id PK
-        int order_id FK
-        enum old_status
-        enum new_status
-        string description "Catatan perubahan status untuk audit"
-        datetime created_at
+        int orderItemId FK
+        text groupName
+        text optionName
+        int extraPrice
+    }
+
+    OrderStatusHistory {
+        int id PK
+        text orderId FK
+        OrderStatus fromStatus "nullable"
+        OrderStatus toStatus
+        int actorId FK "nullable"
+        text reason "nullable"
+        timestamp occurredAt
+    }
+
+    AdminOtp {
+        text id PK
+        int adminId FK
+        text codeHash
+        timestamp expiresAt
+        timestamp usedAt "nullable"
+        timestamp invalidatedAt "nullable"
+        int attempts
+        timestamp createdAt
+    }
+
+    AdminAuditLog {
+        int id PK
+        int adminId FK
+        text action
+        text objectType
+        text objectId
+        jsonb details "nullable"
+        timestamp createdAt
     }
 ```
