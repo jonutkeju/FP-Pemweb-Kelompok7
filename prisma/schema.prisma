@@ -1,0 +1,240 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  USER
+  TENANT
+  ADMIN
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum ApplicationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum OrderStatus {
+  Pending
+  Ordered
+  Processed
+  Ready
+  Canceled
+}
+
+model User {
+  id                   Int                  @id @default(autoincrement())
+  name                 String
+  email                String               @unique
+  passwordHash         String
+  role                 UserRole             @default(USER)
+  status               AccountStatus        @default(ACTIVE)
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+  tenant               Tenant?
+  customerOrders       Order[]              @relation("CustomerOrders")
+  reviewedApplications TenantApplication[]  @relation("ApplicationReviewer")
+  adminOtps            AdminOtp[]
+  statusChanges        OrderStatusHistory[] @relation("StatusActor")
+  auditLogs            AdminAuditLog[]
+}
+
+model TenantApplication {
+  id              Int               @id @default(autoincrement())
+  applicantName   String
+  email           String
+  status          ApplicationStatus @default(PENDING)
+  submittedAt     DateTime          @default(now())
+  reviewedAt      DateTime?
+  rejectionReason String?
+  reviewedById    Int?
+  reviewedBy      User?             @relation("ApplicationReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  tenant          Tenant?
+
+  @@index([email, status])
+  @@index([status, submittedAt])
+}
+
+model Tenant {
+  id            Int                 @id @default(autoincrement())
+  tenantId      String              @unique
+  prefix        String              @unique @db.Char(2)
+  name          String
+  description   String?
+  isOpen        Boolean             @default(false)
+  userId        Int                 @unique
+  applicationId Int                 @unique
+  user          User                @relation(fields: [userId], references: [id], onDelete: Restrict)
+  application   TenantApplication   @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  menus         Menu[]
+  orders        Order[]
+  queueCounter  TenantQueueCounter?
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+}
+
+model TenantQueueCounter {
+  tenantId    Int       @id
+  sequence    Int       @default(0)
+  serviceDate DateTime  @db.Date
+  lastResetAt DateTime?
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  updatedAt   DateTime  @updatedAt
+}
+
+model Menu {
+  id          Int            @id @default(autoincrement())
+  tenantId    Int
+  name        String
+  description String?
+  price       Int
+  isAvailable Boolean        @default(true)
+  tenant      Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  addonGroups AddOnGroup[]
+  categories  MenuCategory[]
+  orderItems  OrderItem[]
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  @@index([tenantId, isAvailable])
+  @@index([name])
+}
+
+model AddOnGroup {
+  id          Int           @id @default(autoincrement())
+  menuId      Int
+  category    String
+  isAvailable Boolean       @default(true)
+  menu        Menu          @relation(fields: [menuId], references: [id], onDelete: Cascade)
+  options     AddOnOption[]
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+}
+
+model AddOnOption {
+  id          Int        @id @default(autoincrement())
+  groupId     Int
+  name        String
+  extraPrice  Int        @default(0)
+  isAvailable Boolean    @default(true)
+  group       AddOnGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, name])
+}
+
+model Category {
+  id        Int            @id @default(autoincrement())
+  name      String         @unique
+  menus     MenuCategory[]
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+}
+
+model MenuCategory {
+  menuId     Int
+  categoryId Int
+  menu       Menu     @relation(fields: [menuId], references: [id], onDelete: Cascade)
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  @@id([menuId, categoryId])
+}
+
+model Order {
+  id                 String               @id @default(cuid())
+  customerId         Int
+  tenantId           Int
+  status             OrderStatus          @default(Pending)
+  totalPrice         Int
+  queueNumber        Int?
+  queueDate          DateTime?            @db.Date
+  qrExpiresAt        DateTime?
+  paidAt             DateTime?
+  processedAt        DateTime?
+  readyAt            DateTime?
+  canceledAt         DateTime?
+  cancellationReason String?
+  customer           User                 @relation("CustomerOrders", fields: [customerId], references: [id], onDelete: Restrict)
+  tenant             Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  items              OrderItem[]
+  statusHistory      OrderStatusHistory[]
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  @@unique([tenantId, queueDate, queueNumber])
+  @@index([customerId, createdAt])
+  @@index([tenantId, status, createdAt])
+  @@index([status, createdAt])
+}
+
+model OrderItem {
+  id             Int              @id @default(autoincrement())
+  orderId        String
+  menuId         Int?
+  menuName       String
+  quantity       Int
+  unitPrice      Int
+  notes          String?
+  order          Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menu           Menu?            @relation(fields: [menuId], references: [id], onDelete: SetNull)
+  selectedAddons OrderItemAddon[]
+}
+
+model OrderItemAddon {
+  id          Int       @id @default(autoincrement())
+  orderItemId Int
+  groupName   String
+  optionName  String
+  extraPrice  Int
+  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+}
+
+model OrderStatusHistory {
+  id         Int          @id @default(autoincrement())
+  orderId    String
+  fromStatus OrderStatus?
+  toStatus   OrderStatus
+  actorId    Int?
+  reason     String?
+  occurredAt DateTime     @default(now())
+  order      Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  actor      User?        @relation("StatusActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([orderId, occurredAt])
+}
+
+model AdminOtp {
+  id            String    @id @default(cuid())
+  adminId       Int
+  codeHash      String
+  expiresAt     DateTime
+  usedAt        DateTime?
+  invalidatedAt DateTime?
+  attempts      Int       @default(0)
+  createdAt     DateTime  @default(now())
+  admin         User      @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId, expiresAt])
+}
+
+model AdminAuditLog {
+  id         Int      @id @default(autoincrement())
+  adminId    Int
+  action     String
+  objectType String
+  objectId   String
+  details    Json?
+  createdAt  DateTime @default(now())
+  admin      User     @relation(fields: [adminId], references: [id], onDelete: Restrict)
+
+  @@index([adminId, createdAt])
+  @@index([objectType, objectId])
+}

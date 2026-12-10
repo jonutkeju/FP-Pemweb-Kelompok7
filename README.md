@@ -1,4 +1,6 @@
-# Kelompok 7 - Smart Canteen
+# Lunchmate
+
+Lunchmate adalah sistem pemesanan kantin berbasis web dengan banyak Tenant. Customer memesan dari satu Tenant per pesanan, menggunakan simulasi QRIS, lalu memantau status dan nomor antrean. `FEATURES.md` adalah sumber kebutuhan fungsional; [PRD.md](./PRD.md) mencatat progres implementasi dan pembagian kerja.
 
 ## Anggota Kelompok
 
@@ -9,176 +11,326 @@
 | Rido Patra Yudhistira Edwin | 5027251120 |
 | Bayu Kurniawan | 5027241055 |
 
+## Peran dan Fitur
+
+- **Customer (`USER`)**: mendaftar dengan nama, e-mail unik, dan password; mencari Tenant/menu; memilih add-on opsional; menambahkan catatan per item; checkout ke satu Tenant; membayar secara simulasi; membatalkan pesanan yang masih `Pending`; dan melihat riwayat serta nota.
+- **Tenant (`TENANT`)**: mengajukan akun untuk ditinjau Admin. Setelah disetujui, Tenant masuk dengan Tenant ID, e-mail terdaftar, dan password. Tenant mengelola menu, add-on, ketersediaan, status stan, pesanan, dan ringkasan finansial.
+- **TV Display**: layar publik tanpa login, bersifat read-only, menampilkan tiket `Processed` dan `Ready`, serta menyediakan kontrol kembali ke halaman login.
+- **Admin (`ADMIN`)**: satu akun yang diprovisikan secara aman; meninjau aplikasi Tenant, mengelola akun dan kategori, memantau transaksi, melihat ringkasan finansial, dan meninjau audit log. Pendaftaran Admin publik tidak tersedia.
+
+Pilihan Admin yang ditampilkan melalui interaksi tambahan pada halaman login hanya membuka UI. Interaksi tersebut bukan autentikasi/otorisasi; backend tetap memeriksa kredensial dan role `ADMIN`. Login Admin memerlukan OTP e-mail yang berlaku satu menit. Tenant tidak menggunakan OTP. Sesi harus diminta login kembali setelah lebih dari 60 menit.
+
 ## Alur Bisnis
-# SPESIFIKASI SISTEM & ALUR BISNIS: SPD (Scan, Purchase, Dine)
 
-### 1. Gambaran Umum & Ilustrasi Alur
-**SPD (Scan, Purchase, Dine)** adalah aplikasi web layanan pemesanan kantin terintegrasi berbasis multi-tenant untuk mengatasi antrean fisik dan miskomunikasi pesanan antara pembeli dan penjual.
+### Alur Pemesanan Customer
 
-**Ilustrasi Alur:**
-Pembeli (*User*) masuk ke aplikasi, memilih stan makanan (*Tenant*), memilih menu beserta catatan khusus (*notes*), lalu melakukan *checkout*. Sistem menampilkan struk digital dan kode QRIS (simulasi) dengan status awal **`MENUNGGU_PEMBAYARAN`**.
-* Jika pembayaran gagal (**"Gagal Dibayar"**), pesanan berpindah ke status **`DIBATALKAN`** dan alur berhenti tanpa mengubah stok menu.
-* Jika pembayaran berhasil (**"Sukses Dibayar"**), sistem secara atomik mengurangi stok menu, menerbitkan nomor antrian unik sesuai *prefix* tenant (contoh: `CI001`), dan meneruskan pesanan ke layar Penjual (*Tenant*) serta kolom **Sedang Diproses** di **TV Display**.
-* Setelah makanan selesai dimasak, Penjual mengubah status menjadi **`SIAP_DIAMBIL`** sehingga nomor tiket berpindah ke kolom **Siap Diambil** di TV Display hingga pesanan diserahkan kepada pembeli (**`SELESAI`**).
+Satu pesanan hanya boleh berisi menu dari satu Tenant. Add-on bersifat opsional, dan catatan disimpan untuk setiap item pesanan.
 
----
+```mermaid
+flowchart TD
+    A["Customer mendaftar atau masuk"] --> B["Memilih satu Tenant yang buka"]
+    B --> C["Memilih menu, jumlah, add-on opsional, dan catatan"]
+    C --> D{"Keranjang berisi item?"}
+    D -- "Tidak" --> C
+    D -- "Ya" --> E["Checkout membuat pesanan Pending"]
+    E --> F["Sesi QRIS simulasi berlaku lima menit"]
+    F --> G{"Aksi Customer"}
+    G -- "Simulasikan pembayaran berhasil" --> H["Status menjadi Ordered"]
+    G -- "Batalkan pesanan" --> I["Status menjadi Canceled; tanpa nomor antrean"]
+    G -- "Sesi kedaluwarsa" --> J["Pembayaran tidak dianggap berhasil"]
+    H --> K["Pesanan berbayar tampil pada Tenant"]
+    K --> L{"Aksi Tenant"}
+    L -- "Proses pesanan" --> M["Status menjadi Processed"]
+    M --> N["Sistem membuat nomor antrean"]
+    N --> O["Kirim nota e-mail dan tampilkan tiket di Display Processed"]
+    O --> P["Tenant menandai pesanan Ready"]
+    P --> Q["Tampilkan di Display Ready dan beri notifikasi Customer"]
+    L -- "Batalkan pesanan" --> R["Alasan wajib; kirim popup dan e-mail"]
+    I --> S["Customer dapat melihat status dan nota di History"]
+    Q --> S
+    R --> S
+```
 
-### 2. Hak Akses Pengguna (Role Access Control)
-Sistem mewajibkan autentikasi berbasis JWT (*email* & *password*, di mana satu email hanya dapat digunakan untuk satu akun) dengan pembagian 4 peran (*role*):
+1. Customer memilih Tenant yang sedang buka, lalu menyusun keranjang dari menu Tenant tersebut. Jumlah, pilihan add-on, dan notes per item ikut disimpan.
+2. Checkout membuat order `Pending` dan membuka QRIS dummy selama lima menit. Sesi pembayaran tetap dapat dilanjutkan setelah Customer berpindah halaman. Customer dapat membatalkan order yang belum dibayar; sesi yang kedaluwarsa tidak boleh dianggap sebagai pembayaran sukses.
+3. Aksi **Simulasikan Payment** yang berhasil mengubah `Pending` menjadi `Ordered`. Order berbayar baru terlihat oleh Tenant setelah status ini.
+4. Tenant memproses order `Ordered` menjadi `Processed`. Tepat pada transisi ini, backend membuat ID antrean unik, mencatat perubahan status secara atomik, menampilkan tiket di Display Processed, dan mengirim nota ke e-mail Customer.
+5. Tenant mengubah `Processed` menjadi `Ready`. Tiket muncul pada Display Ready dan Customer menerima notifikasi yang dapat ditutup atau hilang setelah lima detik.
+6. Tenant dapat membatalkan order yang memenuhi syarat dengan mengisi alasan. Sistem menyampaikan alasan melalui popup dan e-mail. Refund tidak termasuk implementasi.
+7. History Customer menampilkan semua order, waktu, Tenant, status, dan nota. Queue ID ditampilkan sebagai `-` sebelum order diproses atau jika Customer membatalkan order yang belum dibayar.
 
-* **Login sebagai `USER` (Pembeli):**
-  * `/kantin` — Halaman daftar tenant & eksplorasi menu.
-  * `/tenant/:id` — Halaman detail menu tenant & tambah ke keranjang.
-  * `/checkout` & `/orders/:id` — Halaman pembayaran QRIS simulasi, struk digital, dan riwayat pesanan pribadi.
-* **Login sebagai `TENANT` (Penjual):**
-  * `/tenant/dashboard` — Panel tiket pesanan masuk & kelola status masakan.
-  * `/tenant/menus` — Operasi CRUD menu milik tenant sendiri.
-* **Login sebagai `TV_DISPLAY` (Layar Monitor Kantin):**
-  * `/tv-display` — Layar pantauan antrian *real-time* (*Sedang Diproses* vs *Siap Diambil*).
-* **Login sebagai `ADMIN` (Pengelola Sistem):**
-  * `/admin/dashboard` — Dashboard monitoring global & audit log transaksi.
-  * `/admin/tenants` — Manajemen akun tenant, akun TV Display, dan pengaturan *prefix* 2 huruf unik.
-  * `/admin/categories` — Operasi CRUD kategori/tag makanan global.
+### Alur Pengajuan Tenant dan Login Admin
 
----
+Calon Tenant mengirim nama Tenant dan e-mail untuk ditinjau Admin. Admin menyetujui atau menolak setiap pengajuan hanya satu kali. Persetujuan membuat Tenant ID unik yang terhubung dengan e-mail pendaftar dan mengirimkan hasilnya melalui e-mail; penolakan wajib menyertakan alasan. Tenant login memakai Tenant ID, e-mail terdaftar, dan password, tanpa OTP.
 
-### 3. Ketentuan Teknis & Arsitektur
-* **Frontend:** React (React Router, `useState`, `useEffect`, Fetch API) dengan Tailwind CSS. Wajib menangani state *loading*, *empty state*, dan pesan error validasi dari API.
-* **Backend:** Node.js & ExpressJS dengan operasi CRUD lengkap, mendukung pencarian (*search*), filter, pengurutan (*sorting*), dan *pagination* pada endpoint utama.
-* **Database:** PostgreSQL dengan Prisma ORM. Wajib menerapkan `prisma.$transaction` untuk aksi perubahan data majemuk (pembayaran sukses $\rightarrow$ potong stok + terbitkan nomor antrian + catat log audit).
+Admin masuk menggunakan akun tunggal yang diprovisikan secara aman, lalu memverifikasi OTP e-mail yang berlaku satu menit. Interaksi tambahan pada halaman login hanya menampilkan pilihan Admin; backend tetap wajib memverifikasi password, role `ADMIN`, dan OTP.
 
----
+### Siklus Status Order
 
-### 4. Spesifikasi Fitur & Halaman
+| Status awal | Aksi | Status berikutnya | Dampak |
+|---|---|---|---|
+| — | Customer checkout | `Pending` | Membuat order dan sesi QRIS simulasi; belum memiliki queue ID. |
+| `Pending` | Pembayaran simulasi berhasil | `Ordered` | Order berbayar terlihat oleh Tenant; belum memiliki queue ID. |
+| `Pending` | Customer membatalkan | `Canceled` | Order unpaid berakhir tanpa queue ID. |
+| `Ordered` | Tenant memproses | `Processed` | Membuat queue ID dan menampilkan tiket pada Display Processed. |
+| `Processed` | Tenant menyiapkan | `Ready` | Menampilkan tiket pada Display Ready dan memberi notifikasi Customer. |
+| Status yang dapat dibatalkan | Tenant membatalkan dengan alasan | `Canceled` | Mengirim alasan melalui popup dan e-mail; tidak melakukan refund. |
 
-#### a. Halaman Autentikasi (`/login` & `/register`)
-* **Registrasi Publik (`/register`):** Pendaftaran mandiri menggunakan nama, email (unik), dan password. Akun yang mendaftar melalui form ini otomatis diberikan *role* **`USER`**. Akun `TENANT` dan `TV_DISPLAY` hanya dapat dibuat secara manual oleh `ADMIN`.
-* **Form Login (`/login`):** Input email dan password dengan indikator *loading state* saat verifikasi kredensial berlangsung.
-* **Auto Redirect & Auth Guard:** Jika kredensial valid, simpan token sesi dan arahkan otomatis ke halaman utama sesuai *role* masing-masing. Pengguna yang belum login akan di-*redirect* paksa ke `/login` saat mencoba mengakses rute terproteksi.
+`Canceled` adalah status terminal. Backend menolak transisi ilegal dan konfirmasi pembayaran duplikat. Pembayaran QRIS hanya simulasi, bukan integrasi payment gateway; jangan menganggap atau menyatakan refund telah terjadi.
 
-#### b. Halaman Pembeli (`/kantin`, `/tenant/:id`, `/orders/:id`)
-* **Eksplorasi & Filter Menu:** Menampilkan daftar tenant yang sedang buka (`is_open = true`) beserta daftar menu. Mendukung pencarian nama makanan, filter kategori (opsi diambil dari endpoint backend), dan pengurutan harga.
-* **Keranjang & Catatan Pesanan:** Pembeli dapat menambah/mengurangi kuantitas item, menghapus item, serta mengisi kolom `notes` per item (misal: *"tidak pedas"*, *"es sedikit"*). Apabila keranjang berisi item dari beberapa tenant berbeda, sistem memecahnya menjadi pesanan terpisah per tenant saat *checkout*.
-* **Pembayaran QRIS Simulasi & Struk:**
-  * Saat *checkout*, pesanan dibuat dengan status **`MENUNGGU_PEMBAYARAN`** dan sistem menampilkan rincian struk beserta gambar QR dummy.
-  * Tersedia dua tombol simulasi: **"Sukses Dibayar"** dan **"Gagal Dibayar"**.
-  * **Aturan Transaksi:** Klik **"Sukses Dibayar"** memicu `prisma.$transaction` yang mengecek kecukupan stok, mengurangi stok menu, menghasilkan nomor tiket (`[PREFIX][3-DIGIT]`, misal `CI001`), mengubah status ke **`DIPROSES`**, dan mencatat ke `OrderLogs`. Jika stok tidak mencukupi, seluruh transaksi dibatalkan (*rollback*).
+## Aturan Tenant, Antrean, dan Display
 
-#### c. Halaman Panel Penjual / Tenant (`/tenant/dashboard`)
-* **Auth & Role Guard:** Hanya dapat diakses oleh akun ber-role `TENANT` dan hanya menampilkan tiket pesanan milik tenant yang bersangkutan.
-* **Manajemen Tiket Pesanan:**
-  * Menampilkan daftar tiket aktif berstatus **`DIPROSES`** lengkap dengan nomor antrian (`CI001`), rincian item, kuantitas, dan `notes` dari pembeli.
-  * **Tombol "Siap Diambil":** Mengubah status tiket dari **`DIPROSES`** menjadi **`SIAP_DIAMBIL`** dan memindahkannya ke daftar siap serah.
-  * **Tombol "Selesai":** Menutup tiket berstatus **`SIAP_DIAMBIL`** menjadi **`SELESAI`** saat makanan telah diambil pembeli.
-  * **Backend Guard:** Mencegah perpindahan status mundur atau memproses ulang tiket yang sudah berstatus `SELESAI` maupun `DIBATALKAN`.
-* **Manajemen Menu (CRUD):** Tenant dapat menambah menu baru, mengubah harga/stok, mengaktifkan/menonaktifkan ketersediaan menu, dan memilih kategori (relasi *many-to-many*).
+- Tenant ditutup secara default pada pukul 19.00–07.00 dan tidak dapat dibuka selama jam tersebut.
+- Prefix antrean Tenant harus unik dan terdiri dari tepat dua huruf kapital (`/^[A-Z]{2}$/`). Nomor antrean berformat `GC001` dan dibuat **hanya** ketika status berubah dari `Ordered` menjadi `Processed`.
+- Urutan antrean direset ke `001` pada pukul 19.00 setiap hari.
+- Display menampilkan hingga tiga tiket `Processed` terbaru dan tiga tiket yang paling baru berubah menjadi `Ready`, lalu memperbarui data setiap 3–5 detik.
+- Tiket pada Display memiliki batas tampil lima menit sesuai `FEATURES.md`. Habisnya waktu tampil tidak mengubah status pesanan yang tersimpan.
+- Customer dapat melihat status, waktu pemesanan, Tenant, dan nota pada riwayat. Nomor antrean ditampilkan sebagai `-` sebelum pesanan diproses atau jika Customer membatalkan pesanan yang belum dibayar.
 
-#### d. Halaman TV Display (`/tv-display`)
-* **Tampilan Split-Screen Real-time:** Layar monitor kantin yang terbagi menjadi dua panel besar:
-  1. **Panel Kiri — Sedang Diproses (`DIPROSES`):** Menampilkan seluruh nomor antrian dari semua tenant yang sedang dimasak, diurutkan berdasarkan waktu masuk tiket (FIFO).
-  2. **Panel Kanan — Siap Diambil (`SIAP_DIAMBIL`):** Menampilkan nomor antrian yang sudah matang dan siap diambil di loket tenant masing-masing.
-* **Auto-Polling & Fullscreen:** Memperbarui data secara otomatis setiap 3–5 detik menggunakan `setInterval` di `useEffect` tanpa *reload* halaman, dilengkapi tombol **Layar Penuh** (JavaScript Fullscreen API).
+## Arsitektur
 
-#### e. Halaman Dashboard Admin (`/admin/dashboard`)
-* **Dashboard Monitoring Global:** Menampilkan ringkasan metrik seluruh kantin (total transaksi, omzet harian, rekap status pesanan) yang diperbarui secara otomatis.
-* **Manajemen Akun & Master Tenant:**
-  * Form pembuatan akun baru untuk `TENANT` dan `TV_DISPLAY`.
-  * Pengaturan profil Tenant termasuk penetapan **2 Karakter Prefix Unik Non-Angka** (validasi Regex `/^[A-Z]{2}$/` dan pengecekan anti-duplikasi di backend, contoh: `CI` untuk *Chikuro*).
-* **Manajemen Kategori Makanan (CRUD):** Mengelola daftar kategori global yang dipakai sebagai pilihan *dropdown* pada form menu tenant dan filter pembeli.
-* **Audit Log Transaksi:** Tabel riwayat perpindahan status pesanan (`OrderLogs`) dengan dukungan pencarian, filter, dan *pagination*.
+- **Frontend:** React, TypeScript, Vite, React Router, Tailwind CSS, dan Fetch API. View yang mengambil data menangani loading, empty, dan error/API validation state.
+- **Backend:** Node.js, TypeScript, dan Express 4 dengan pemisahan routes, controllers, dan middleware; validasi input; logging request; serta kontrol akses berbasis role di backend.
+- **Database:** PostgreSQL dengan Prisma 7. Migrasi menggunakan `DATABASE_URL` langsung; koneksi runtime menggunakan `DATABASE_URL_POOLED`.
+- **Transaksi:** perubahan status pesanan dan audit ditulis secara atomik. Penetapan nomor antrean dan transisi ke `Processed` dilakukan dalam transaksi agar nomor tidak terduplikasi.
+- **API daftar:** endpoint utama dirancang mendukung pencarian, filter, pengurutan, dan pagination.
 
-### 5. Matriks Perpindahan Status (State Machine)
+## Status Implementasi
 
-| Status Awal | Aksi / Pemicu | Status Akhir | Aktor | Efek Sistem / Database |
-| :--- | :--- | :--- | :--- | :--- |
-| *(Baru)* | Checkout keranjang | `MENUNGGU_PEMBAYARAN` | User | Simpan `Orders` & `OrderItems`, `queue_number = null` |
-| `MENUNGGU_PEMBAYARAN` | Klik **"Gagal Dibayar"** | `DIBATALKAN` | User | Catat `OrderLogs`, alur berhenti (stok tidak berubah) |
-| `MENUNGGU_PEMBAYARAN` | Klik **"Sukses Dibayar"** | `DIPROSES` | User | **`$transaction`:** Cek & kurangi `stock`, generate `queue_number` (`CI001`), catat `OrderLogs` |
-| `DIPROSES` | Klik **"Siap Diambil"** | `SIAP_DIAMBIL` | Tenant | Catat `OrderLogs`, nomor pindah ke kolom *Ready* di TV Display |
-| `SIAP_DIAMBIL` | Klik **"Selesai"** | `SELESAI` | Tenant | Catat `OrderLogs`, nomor hilang dari TV Display |
+README ini merangkum rancangan produk, bukan klaim bahwa seluruh fitur sudah selesai. Saat ini fondasi database, autentikasi Customer, sebagian alur Tenant/Admin, dan TV Display telah tersedia. Fitur pemesanan Customer, dashboard/menu Tenant, serta sebagian besar manajemen dan pelaporan Admin masih dalam pengerjaan. Rincian terkini ada di [PRD.md](./PRD.md).
+
+## Menjalankan Proyek secara Lokal
+
+Buat file `.env` lokal secara manual; file ini tidak boleh di-commit. Isi konfigurasi berikut menggunakan nilai dari environment-mu sendiri:
+
+- `DATABASE_URL`: URL PostgreSQL langsung untuk Prisma migration.
+- `DATABASE_URL_POOLED`: URL PostgreSQL pooled untuk koneksi runtime.
+- `JWT_SECRET`: secret acak minimal 32 karakter.
+- `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, dan `MAIL_FROM`: konfigurasi pengiriman OTP Admin dan e-mail aplikasi.
+
+Install dependency dari root proyek dan frontend, lalu siapkan database:
+
+```bash
+npm install
+cd frontend
+npm install
+cd ..
+npm run db:generate
+npm run db:migrate
+```
+
+Jalankan API dan frontend di terminal terpisah:
+
+```bash
+# Terminal 1, dari root proyek
+npm run api:dev
+
+# Terminal 2, dari root proyek
+cd frontend
+npm run dev
+```
+
+Vite meneruskan request `/api` ke API lokal pada port `3001`. Untuk memprovisikan satu akun Admin secara aman, konfigurasi database dan SMTP terlebih dahulu, lalu jalankan sekali dari root:
+
+```bash
+npm run admin:provision
+```
+
+Password Admin dimasukkan secara interaktif dan tidak ditampilkan. Tidak ada kredensial Admin bawaan di source code. OTP Admin tidak dapat diuji end-to-end sampai layanan SMTP dan akun Admin environment tersebut siap.
+
+Pemeriksaan proyek:
+
+```bash
+# Dari root
+npm run typecheck
+
+# Dari frontend
+npm run build
+npm run lint
+```
+
+## Struktur Proyek
+
+- `frontend/` — aplikasi React dan proxy development API.
+- `src/` — Express API, autentikasi, layanan e-mail/OTP, dan TV Display.
+- `prisma/` — schema PostgreSQL dan migration Prisma.
+- `FEATURES.md` — sumber kebutuhan dan rancangan fungsional.
+- `PRD.md` — status progres, kriteria penyelesaian, dan pembagian kerja.
+
+## Di Luar Cakupan
+
+QRIS adalah simulasi; payment gateway sungguhan dan refund tidak termasuk implementasi saat ini. Status Display yang kedaluwarsa juga tidak boleh mengubah status order di database.
 
 ## Entity Relationship Diagram
 
 ```mermaid
 erDiagram
-    USERS ||--o| TENANTS : "mengelola (1:1)"
-    USERS ||--o{ ORDERS : "membuat (1:N)"
-    TENANTS ||--o{ MENUS : "memiliki (1:N)"
-    TENANTS ||--o{ ORDERS : "menerima (1:N)"
-    
-    ORDERS ||--|{ ORDER_ITEMS : "memuat detail (Induk-Detail)"
-    MENUS ||--o{ ORDER_ITEMS : "dipesan dalam (1:N)"
-    ORDERS ||--o{ ORDER_LOGS : "mencatat riwayat (1:N)"
-    
-    MENUS ||--o{ MENU_CATEGORIES : "dikategorikan (M:N)"
-    CATEGORIES ||--o{ MENU_CATEGORIES : "mengelompokkan (M:N)"
+    User ||--o| Tenant : "akun tenant"
+    User ||--o{ Order : "pesanan customer"
+    User o|--o{ TenantApplication : "meninjau"
+    TenantApplication ||--o| Tenant : "aplikasi yang disetujui"
+    Tenant ||--o| TenantQueueCounter : "counter antrean"
+    Tenant ||--o{ Menu : "memiliki"
+    Tenant ||--o{ Order : "menerima"
+    Menu ||--o{ AddOnGroup : "memiliki grup add-on"
+    AddOnGroup ||--o{ AddOnOption : "memiliki opsi"
+    Menu ||--o{ MenuCategory : "relasi kategori"
+    Category ||--o{ MenuCategory : "relasi menu"
+    Order ||--o{ OrderItem : "berisi"
+    Menu o|--o{ OrderItem : "menu asal"
+    OrderItem ||--o{ OrderItemAddon : "pilihan add-on"
+    Order ||--o{ OrderStatusHistory : "riwayat status"
+    User o|--o{ OrderStatusHistory : "aktor perubahan"
+    User ||--o{ AdminOtp : "challenge OTP admin"
+    User ||--o{ AdminAuditLog : "aksi admin"
 
-    USERS {
+    User {
         int id PK
-        string name
-        string email UK "Unique, 1 email 1 akun"
-        string password
-        enum role "ADMIN, TENANT, TV_DISPLAY, USER"
-        datetime created_at
+        text name
+        text email UK
+        text passwordHash
+        UserRole role "USER, TENANT, ADMIN"
+        AccountStatus status "ACTIVE, SUSPENDED"
+        timestamp createdAt
+        timestamp updatedAt
     }
 
-    TENANTS {
+    TenantApplication {
         int id PK
-        int user_id FK "Unique, pemilik akun tenant"
-        string name "Contoh: Chikuro"
-        string prefix UK "2 huruf unik, contoh: CI"
-        string description
-        boolean is_open
-        datetime created_at
+        text applicantName
+        text email
+        ApplicationStatus status "PENDING, APPROVED, REJECTED"
+        timestamp submittedAt
+        timestamp reviewedAt "nullable"
+        text rejectionReason "nullable"
+        int reviewedById FK "nullable"
     }
 
-    MENUS {
+    Tenant {
         int id PK
-        int tenant_id FK
-        string name
-        text description
-        decimal price
-        int stock "Berkurang saat bayar sukses"
-        string image_url
-        boolean is_available
+        text tenantId UK
+        char prefix UK "2 huruf"
+        text name
+        text description "nullable"
+        boolean isOpen
+        int userId FK "unique"
+        int applicationId FK "unique"
+        timestamp createdAt
+        timestamp updatedAt
     }
 
-    CATEGORIES {
-        int id PK
-        string name UK "Contoh: Makanan Berat, Pedas, Minuman"
+    TenantQueueCounter {
+        int tenantId PK
+        int sequence
+        date serviceDate
+        timestamp lastResetAt "nullable"
+        timestamp updatedAt
     }
 
-    MENU_CATEGORIES {
-        int menu_id PK, FK "Tabel penghubung Many-to-Many"
-        int category_id PK, FK
+    Menu {
+        int id PK
+        int tenantId FK
+        text name
+        text description "nullable"
+        int price
+        boolean isAvailable
+        timestamp createdAt
+        timestamp updatedAt
     }
 
-    ORDERS {
+    AddOnGroup {
         int id PK
-        int user_id FK "Pembeli"
-        int tenant_id FK "Tenant tujuan"
-        string queue_number "Null saat unpaid, isi CI001 saat paid"
-        decimal total_price
-        enum status "MENUNGGU_PEMBAYARAN, DIPROSES, SIAP_DIAMBIL, SELESAI, DIBATALKAN"
-        datetime created_at
-        datetime updated_at
+        int menuId FK
+        text category
+        boolean isAvailable
+        timestamp createdAt
+        timestamp updatedAt
     }
 
-    ORDER_ITEMS {
+    AddOnOption {
         int id PK
-        int order_id FK "Induk Order"
-        int menu_id FK
+        int groupId FK
+        text name "unique with groupId"
+        int extraPrice
+        boolean isAvailable
+    }
+
+    Category {
+        int id PK
+        text name UK
+        timestamp createdAt
+        timestamp updatedAt
+    }
+
+    MenuCategory {
+        int menuId PK
+        int categoryId PK
+    }
+
+    Order {
+        text id PK
+        int customerId FK
+        int tenantId FK "part of composite unique with queueDate and queueNumber"
+        OrderStatus status "Pending, Ordered, Processed, Ready, Canceled"
+        int totalPrice
+        int queueNumber "nullable; part of composite unique"
+        date queueDate "nullable; part of composite unique"
+        timestamp qrExpiresAt "nullable"
+        timestamp paidAt "nullable"
+        timestamp processedAt "nullable"
+        timestamp readyAt "nullable"
+        timestamp canceledAt "nullable"
+        text cancellationReason "nullable"
+        timestamp createdAt
+        timestamp updatedAt
+    }
+
+    OrderItem {
+        int id PK
+        text orderId FK
+        int menuId FK "nullable"
+        text menuName
         int quantity
-        decimal price_at_order "Harga saat transaksi"
-        string notes "Catatan pembeli (misal: pedas/tanpa sayur)"
+        int unitPrice
+        text notes "nullable"
     }
 
-    ORDER_LOGS {
+    OrderItemAddon {
         int id PK
-        int order_id FK
-        enum old_status
-        enum new_status
-        string description "Catatan perubahan status untuk audit"
-        datetime created_at
+        int orderItemId FK
+        text groupName
+        text optionName
+        int extraPrice
+    }
+
+    OrderStatusHistory {
+        int id PK
+        text orderId FK
+        OrderStatus fromStatus "nullable"
+        OrderStatus toStatus
+        int actorId FK "nullable"
+        text reason "nullable"
+        timestamp occurredAt
+    }
+
+    AdminOtp {
+        text id PK
+        int adminId FK
+        text codeHash
+        timestamp expiresAt
+        timestamp usedAt "nullable"
+        timestamp invalidatedAt "nullable"
+        int attempts
+        timestamp createdAt
+    }
+
+    AdminAuditLog {
+        int id PK
+        int adminId FK
+        text action
+        text objectType
+        text objectId
+        jsonb details "nullable"
+        timestamp createdAt
     }
 ```
