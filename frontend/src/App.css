@@ -1,0 +1,41 @@
+.auth-background {
+  background:
+    radial-gradient(ellipse at 12% 9%, rgba(251, 222, 169, 0.3), transparent 27rem),
+    radial-gradient(ellipse at 93% 85%, rgba(194, 221, 193, 0.28), transparent 24rem),
+    #f7f6f1;
+}
+
+.auth-card {
+  box-shadow: 0 24px 70px rgba(34, 55, 45, 0.11);
+}
+
+.food-art {
+  background:
+    radial-gradient(ellipse at 50% 38%, #fff8df 0 22%, transparent 22.5%),
+    radial-gradient(ellipse at 50% 40%, #d55d3c 0 33%, transparent 33.5%),
+    radial-gradient(ellipse at 50% 42%, #f5c35e 0 43%, transparent 43.5%),
+    radial-gradient(ellipse at 50% 43%, #476d4f 0 55%, transparent 55.5%),
+    #dbe8d5;
+}
+
+.field-input {
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.field-input:focus {
+  border-color: #347b5d;
+  box-shadow: 0 0 0 3px rgba(52, 123, 93, 0.14);
+  outline: none;
+}
+
+.display-grid {
+  background:
+    radial-gradient(ellipse at top, rgba(43, 109, 78, 0.2), transparent 48%),
+    #101a17;
+}
+
+@media (max-width: 767px) {
+  .auth-background {
+    background: #f7f6f1;
+  }
+}
