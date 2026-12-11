@@ -21,6 +21,12 @@ type ChallengeResponse = {
 const inputClass =
   "field-input mt-2 w-full rounded-xl border border-[#dce3db] bg-white px-4 py-3 text-sm text-[#23332f] placeholder:text-[#9aa59d]";
 
+function getHomeRouteByRole(role: SessionUser["role"]): string {
+  if (role === "TENANT") return "/tenant";
+  if (role === "ADMIN") return "/admin";
+  return "/session";
+}
+
 function BowlMark() {
   return (
     <svg viewBox="0 0 40 40" className="h-10 w-10" aria-hidden="true">
@@ -161,7 +167,7 @@ function AuthPage() {
           method: "POST",
           body: JSON.stringify({ name, email, password }),
         });
-        navigate("/session", { replace: true, state: { user: result.user } });
+        navigate(getHomeRouteByRole(result.user.role), { replace: true, state: { user: result.user } });
         return;
       }
 
@@ -170,7 +176,7 @@ function AuthPage() {
           method: "POST",
           body: JSON.stringify({ email, password }),
         });
-        navigate("/session", { replace: true, state: { user: result.user } });
+        navigate(getHomeRouteByRole(result.user.role), { replace: true, state: { user: result.user } });
         return;
       }
 
@@ -190,7 +196,7 @@ function AuthPage() {
           method: "POST",
           body: JSON.stringify({ tenantId, email, password }),
         });
-        navigate("/session", { replace: true, state: { user: result.user } });
+        navigate(getHomeRouteByRole(result.user.role), { replace: true, state: { user: result.user } });
         return;
       }
 
@@ -207,7 +213,7 @@ function AuthPage() {
         method: "POST",
         body: JSON.stringify({ challengeId: challenge.challengeId, code: otpCode }),
       });
-      navigate("/session", { replace: true, state: { user: result.user } });
+      navigate(getHomeRouteByRole(result.user.role), { replace: true, state: { user: result.user } });
     } catch (requestError) {
       const message =
         requestError instanceof Error

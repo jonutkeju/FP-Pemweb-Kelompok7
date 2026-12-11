@@ -31,8 +31,18 @@ export function assertAdminOtpDeliveryConfigured(): void {
   getSmtpConfig();
 }
 
-export async function sendAdminOtpEmail(email: string, code: string): Promise<void> {
-  const config = getSmtpConfig();
+async function sendMailSafe(to: string, subject: string, text: string, strict: boolean): Promise<void> {
+  let config: ReturnType<typeof getSmtpConfig>;
+  try {
+    config = getSmtpConfig();
+  } catch (error) {
+    if (strict) {
+      throw error;
+    }
+    console.warn(`[email] SMTP not configured; skipped sending "${subject}".`);
+    return;
+  }
+
   const transporter = nodemailer.createTransport({
     auth: config.auth,
     host: config.host,
@@ -43,11 +53,111 @@ export async function sendAdminOtpEmail(email: string, code: string): Promise<vo
   try {
     await transporter.sendMail({
       from: config.from,
-      to: email,
-      subject: "Kode verifikasi Admin Lunchmate",
-      text: `Kode OTP Admin Anda: ${code}\nKode ini berlaku selama 1 menit dan hanya dapat digunakan sekali.`,
+      to,
+      subject,
+      text,
     });
+  } catch (error) {
+    if (strict) {
+      throw error;
+    }
+    console.error(`[email] Failed to send "${subject}": ${error instanceof Error ? error.name : "UnknownError"}`);
   } finally {
     transporter.close();
   }
+}
+
+export async function sendAdminOtpEmail(email: string, code: string): Promise<void> {
+  await sendMailSafe(
+    email,
+    "Kode verifikasi Admin Lunchmate",
+    `Kode OTP Admin Anda: ${code}\nKode ini berlaku selama 1 menit dan hanya dapat digunakan sekali.`,
+    true,
+  );
+}
+
+export interface OrderReceiptEmailPayload {
+  customerEmail: string;
+  customerName: string;
+  tenantName: string;
+  queueId: string;
+  totalPrice: number;
+  items: Array<{
+    menuName: string;
+    quantity: number;
+    unitPrice: number;
+    notes: string | null;
+    selectedAddons: Array<{
+      groupName: string;
+      optionName: string;
+      extraPrice: number;
+    }>;
+  }>;
+}
+
+export async function sendOrderReceiptEmail(payload: OrderReceiptEmailPayload): Promise<void> {
+  const formatRupiah = (amount: number) => `Rp ${amount.toLocaleString("id-ID")}`;
+
+  const itemLines = payload.items.map((item, index) => {
+    const addonTotal = item.selectedAddons.reduce((sum, addon) => sum + addon.extraPrice, 0);
+    const subtotal = (item.unitPrice + addonTotal) * item.quantity;
+    const addonsText =
+      item.selectedAddons.length > 0
+        ? `\n   Add-on: ${item.selectedAddons.map((a) => `${a.groupName}: ${a.optionName} (+${formatRupiah(a.extraPrice)})`).join(", ")}`
+        : "";
+    const notesText = item.notes ? `\n   Catatan: ${item.notes}` : "";
+    return `${index + 1}. ${item.menuName} x${item.quantity} (${formatRupiah(item.unitPrice)}/item) = ${formatRupiah(subtotal)}${addonsText}${notesText}`;
+  });
+
+  const body = [
+    `Halo ${payload.customerName},`,
+    "",
+    `Pesanan Anda di ${payload.tenantName} sedang diproses!`,
+    `Nomor Antrean (Queue ID): ${payload.queueId}`,
+    "",
+    "Rincian Pesanan:",
+    ...itemLines,
+    "",
+    `Total Pembayaran: ${formatRupiah(payload.totalPrice)}`,
+    "",
+    "Pantau layar display kantin untuk mengambil pesanan saat status berubah menjadi Ready.",
+    "Terima kasih telah menggunakan Lunchmate.",
+  ].join("\n");
+
+  await sendMailSafe(
+    payload.customerEmail,
+    `Struk Pesanan ${payload.queueId} - ${payload.tenantName} (Lunchmate)`,
+    body,
+    false,
+  );
+}
+
+export interface OrderCancellationEmailPayload {
+  customerEmail: string;
+  customerName: string;
+  tenantName: string;
+  orderId: string;
+  queueId: string;
+  reason: string;
+  totalPrice: number;
+}
+
+export async function sendOrderCancellationEmail(payload: OrderCancellationEmailPayload): Promise<void> {
+  const body = [
+    `Halo ${payload.customerName},`,
+    "",
+    `Mohon maaf, pesanan Anda di ${payload.tenantName} (ID: ${payload.orderId}, Antrean: ${payload.queueId}) telah dibatalkan oleh tenant.`,
+    `Alasan Pembatalan: ${payload.reason}`,
+    `Nominal Transaksi: Rp ${payload.totalPrice.toLocaleString("id-ID")}`,
+    "",
+    "Silakan hubungi pihak tenant atau admin kantin untuk tindak lanjut lebih lanjut.",
+    "Terima kasih, Lunchmate.",
+  ].join("\n");
+
+  await sendMailSafe(
+    payload.customerEmail,
+    `Pesanan Dibatalkan - ${payload.tenantName} (Lunchmate)`,
+    body,
+    false,
+  );
 }

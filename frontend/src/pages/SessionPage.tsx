@@ -8,6 +8,12 @@ type SessionResponse = {
   user: SessionUser;
 };
 
+function getHomeRouteByRole(role: SessionUser["role"]): string {
+  if (role === "TENANT") return "/tenant";
+  if (role === "ADMIN") return "/admin";
+  return "/session";
+}
+
 function SessionPage() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -17,6 +23,11 @@ function SessionPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    if (initialUser && initialUser.role !== "USER") {
+      navigate(getHomeRouteByRole(initialUser.role), { replace: true });
+      return;
+    }
+
     let active = true;
     let checking = false;
     const checkSession = async () => {
@@ -26,10 +37,15 @@ function SessionPage() {
       checking = true;
       try {
         const result = await apiRequest<SessionResponse>("/auth/me");
-        if (active) {
-          setUser(result.user);
-          setError("");
+        if (!active) return;
+
+        if (result.user.role !== "USER") {
+          navigate(getHomeRouteByRole(result.user.role), { replace: true });
+          return;
         }
+
+        setUser(result.user);
+        setError("");
       } catch (requestError: unknown) {
         if (active) {
           if (requestError instanceof ApiError && requestError.status === 401) {
@@ -63,7 +79,7 @@ function SessionPage() {
       window.removeEventListener("focus", checkWhenVisible);
       document.removeEventListener("visibilitychange", checkWhenVisible);
     };
-  }, [navigate]);
+  }, [initialUser, navigate]);
 
   async function signOut(): Promise<void> {
     setError("");

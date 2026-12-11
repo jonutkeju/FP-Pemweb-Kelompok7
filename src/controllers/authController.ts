@@ -166,7 +166,7 @@ export async function createAdminChallenge(req: Request, res: Response): Promise
   const code = String(randomInt(100000, 1000000));
   const codeHash = await hashOtp(code);
   const challenge = await prisma.$transaction(async (transaction) => {
-    await transaction.$queryRaw`SELECT pg_advisory_xact_lock(721945031, ${admin.id})`;
+    await transaction.$executeRaw`SELECT pg_advisory_xact_lock(721945031, ${admin.id})`;
     const recentChallenges = await transaction.adminOtp.count({
       where: { adminId: admin.id, createdAt: { gte: resendWindowStart } },
     });

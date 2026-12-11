@@ -77,7 +77,7 @@ async function main(): Promise<void> {
 
   const passwordHash = await bcrypt.hash(password, 12);
   await prisma.$transaction(async (transaction) => {
-    await transaction.$queryRaw`SELECT pg_advisory_xact_lock(721945031)`;
+    await transaction.$executeRaw`SELECT pg_advisory_xact_lock(771204911)`;
     const adminCount = await transaction.user.count({ where: { role: "ADMIN" } });
     if (adminCount !== 0) {
       throw new Error("Admin sudah diprovisikan; proses dihentikan.");
