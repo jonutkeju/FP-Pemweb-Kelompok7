@@ -11,7 +11,7 @@ type SessionResponse = {
 function getHomeRouteByRole(role: SessionUser["role"]): string {
   if (role === "TENANT") return "/tenant";
   if (role === "ADMIN") return "/admin";
-  return "/session";
+  return "/customer";
 }
 
 function SessionPage() {
@@ -23,7 +23,7 @@ function SessionPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (initialUser && initialUser.role !== "USER") {
+    if (initialUser) {
       navigate(getHomeRouteByRole(initialUser.role), { replace: true });
       return;
     }
@@ -39,13 +39,8 @@ function SessionPage() {
         const result = await apiRequest<SessionResponse>("/auth/me");
         if (!active) return;
 
-        if (result.user.role !== "USER") {
-          navigate(getHomeRouteByRole(result.user.role), { replace: true });
-          return;
-        }
-
-        setUser(result.user);
-        setError("");
+        navigate(getHomeRouteByRole(result.user.role), { replace: true });
+        return;
       } catch (requestError: unknown) {
         if (active) {
           if (requestError instanceof ApiError && requestError.status === 401) {

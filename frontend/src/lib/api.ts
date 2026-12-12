@@ -25,7 +25,21 @@ export async function apiRequest<T>(
     credentials: "same-origin",
     headers,
   });
-  const body: unknown = response.status === 204 ? null : await response.json();
+
+  let body: unknown = null;
+  if (response.status !== 204) {
+    const rawText = await response.text();
+    if (rawText) {
+      try {
+        body = JSON.parse(rawText) as unknown;
+      } catch {
+        throw new ApiError(
+          "Server API tidak merespons dengan benar. Pastikan backend (npm run api:dev) sudah berjalan.",
+          response.status || 502,
+        );
+      }
+    }
+  }
 
   if (!response.ok) {
     const message =
@@ -34,7 +48,9 @@ export async function apiRequest<T>(
       "message" in body &&
       typeof body.message === "string"
         ? body.message
-        : "Permintaan gagal. Silakan coba kembali.";
+        : response.status >= 500 && body === null
+          ? "Server API tidak merespons. Pastikan backend (npm run api:dev) sudah berjalan."
+          : "Permintaan gagal. Silakan coba kembali.";
     throw new ApiError(message, response.status);
   }
 

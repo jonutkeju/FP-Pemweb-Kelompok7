@@ -6,6 +6,11 @@ import {
   listCategories,
   updateCategory,
 } from "../controllers/adminBController.js";
+import {
+  getAdminOrderDetail,
+  getAdminOrderFilters,
+  listAdminOrders,
+} from "../controllers/adminOrderController.js";
 import { asyncHandler } from "../middleware/asyncHandler.js";
 import { requireRole } from "../middleware/authMiddleware.js";
 import { validateBody } from "../middleware/validateBody.js";
@@ -26,6 +31,11 @@ router.post("/categories", validateBody(createCategorySchema), asyncHandler(crea
 router.patch("/categories/:id", validateBody(updateCategorySchema), asyncHandler(updateCategory));
 router.delete("/categories/:id", asyncHandler(deleteCategory));
 
-// Rekan C: Tenant Applications, Tenant Management, Account Management, Monitoring, & Audit Logs can be mounted here
+// Rekan A: Read-only Order & Transaction Monitoring
+router.get("/orders/filters", asyncHandler(getAdminOrderFilters));
+router.get("/orders", asyncHandler(listAdminOrders));
+router.get("/orders/:id", asyncHandler(getAdminOrderDetail));
+
+// Rekan C: Tenant Applications, Tenant Management, Account Management, Financial Summary, & Audit Logs can be mounted here
 
 export default router;

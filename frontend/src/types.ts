@@ -190,3 +190,82 @@ export type AdminDashboardResponse = {
     };
   }>;
 };
+
+// ============================================================================
+// CUSTOMER & ORDER TYPES (REKAN A)
+// ============================================================================
+
+export type CustomerTenantSummary = {
+  id: number;
+  tenantId: string;
+  prefix: string;
+  name: string;
+  description: string | null;
+  isOpen: boolean;
+  availableMenuCount: number;
+  categories: Array<{ id: number; name: string }>;
+};
+
+export type CustomerMenu = {
+  id: number;
+  tenantId: number;
+  name: string;
+  description: string | null;
+  price: number;
+  isAvailable: boolean;
+  categories: Array<{ id: number; name: string }>;
+  addonGroups: Array<{
+    id: number;
+    category: string;
+    isAvailable: boolean;
+    options: Array<{
+      id: number;
+      name: string;
+      extraPrice: number;
+      isAvailable: boolean;
+    }>;
+  }>;
+};
+
+export type CustomerOrder = {
+  id: string;
+  queueId: string;
+  queueNumber: number | null;
+  status: OrderStatus;
+  totalPrice: number;
+  cancellationReason: string | null;
+  qrExpiresAt: string | null;
+  paidAt: string | null;
+  processedAt: string | null;
+  readyAt: string | null;
+  canceledAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  tenant: {
+    id: number;
+    tenantId: string;
+    prefix: string;
+    name: string;
+  };
+  itemCount: number;
+  items: OrderItem[];
+  statusHistory: OrderStatusHistoryItem[];
+};
+
+export type AdminMonitoringOrder = CustomerOrder & {
+  customer: {
+    id: number;
+    name: string;
+    email: string;
+  };
+};
+
+export type AdminOrderFilterOptions = {
+  tenants: Array<{
+    id: number;
+    tenantId: string;
+    prefix: string;
+    name: string;
+  }>;
+  statuses: OrderStatus[];
+};

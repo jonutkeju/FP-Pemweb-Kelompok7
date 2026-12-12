@@ -28,7 +28,7 @@ export function ProtectedRoute({ allowedRoles, children }: ProtectedRouteProps) 
           } else if (res.user.role === "ADMIN") {
             navigate("/admin", { replace: true });
           } else {
-            navigate("/session", { replace: true });
+            navigate("/customer", { replace: true });
           }
           return;
         }

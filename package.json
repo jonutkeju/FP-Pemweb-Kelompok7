@@ -4,7 +4,7 @@
   "description": "Lunchmate canteen ordering system",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "tsx --test tests/rekanA.test.ts",
     "db:generate": "prisma generate --config prisma.config.js",
     "db:migrate": "prisma migrate dev --config prisma.config.js",
     "db:deploy": "prisma migrate deploy --config prisma.config.js",
@@ -12,7 +12,8 @@
     "db:studio": "prisma studio --config prisma.config.js",
     "typecheck": "tsc --noEmit",
     "api:dev": "tsx watch src/server.ts",
-    "admin:provision": "tsx src/scripts/provisionAdmin.ts"
+    "admin:provision": "tsx src/scripts/provisionAdmin.ts",
+    "demo:seed": "tsx src/scripts/seedDemoTenants.ts"
   },
   "keywords": [],
   "author": "",
