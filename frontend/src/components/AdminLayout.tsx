@@ -68,6 +68,9 @@ export function AdminLayout({ user, children }: AdminLayoutProps) {
           <NavLink to="/admin/categories" className={navClass}>
             Kategori Global
           </NavLink>
+          <NavLink to="/admin/orders" className={navClass}>
+            Monitoring Pesanan
+          </NavLink>
         </nav>
       </header>
 

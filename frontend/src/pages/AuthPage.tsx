@@ -24,7 +24,7 @@ const inputClass =
 function getHomeRouteByRole(role: SessionUser["role"]): string {
   if (role === "TENANT") return "/tenant";
   if (role === "ADMIN") return "/admin";
-  return "/session";
+  return "/customer";
 }
 
 function BowlMark() {
