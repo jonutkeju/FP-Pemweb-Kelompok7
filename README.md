@@ -9,7 +9,7 @@ Lunchmate adalah sistem pemesanan kantin berbasis web dengan banyak Tenant. Cust
 | Jonathan Steven Tjahjaputra | 5027251036 |
 | Donnavie Aulia | 5027251093 |
 | Rido Patra Yudhistira Edwin | 5027251120 |
-| Bayu Kurniawan | 5027241055 |
+| ~~*Bayu Kurniawan*~~ | ~~*5027241055*~~ |
 
 ## Peran dan Fitur
 
