@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
 import { apiRequest } from "../../lib/api";
 import type {
   AdminMonitoringOrder,
@@ -20,6 +21,7 @@ type AdminOrdersResponse = {
 };
 
 export function AdminOrdersPage() {
+  const [searchParams] = useSearchParams();
   const [orders, setOrders] = useState<AdminMonitoringOrder[]>([]);
   const [filterOptions, setFilterOptions] = useState<AdminOrderFilterOptions>({
     tenants: [],
@@ -27,9 +29,9 @@ export function AdminOrdersPage() {
   });
 
   const [search, setSearch] = useState("");
-  const [tenantId, setTenantId] = useState("");
+  const [tenantId, setTenantId] = useState(() => searchParams.get("tenantId") ?? "");
   const [statusFilter, setStatusFilter] = useState<"" | OrderStatus>("");
-  const [dateFilter, setDateFilter] = useState("");
+  const [dateFilter, setDateFilter] = useState(() => searchParams.get("date") ?? "");
   const [sortOption, setSortOption] = useState("createdAt:desc");
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);

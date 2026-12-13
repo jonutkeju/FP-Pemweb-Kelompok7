@@ -11,6 +11,9 @@
     "db:status": "prisma migrate status --config prisma.config.js",
     "db:studio": "prisma studio --config prisma.config.js",
     "typecheck": "tsc --noEmit",
+    "build:api": "npm run db:generate && tsc -p tsconfig.build.json",
+    "build": "npm run build:api && npm --prefix frontend run build",
+    "start": "node dist/server.js",
     "api:dev": "tsx watch src/server.ts",
     "admin:provision": "tsx src/scripts/provisionAdmin.ts",
     "demo:seed": "tsx src/scripts/seedDemoTenants.ts"

@@ -1,4 +1,5 @@
 export type UserRole = "USER" | "TENANT" | "ADMIN";
+export type CanteenOperatingMode = "SCHEDULED" | "FORCE_OPEN" | "FORCE_CLOSED";
 
 export type SessionUser = {
   id: number;
@@ -29,7 +30,9 @@ export type TenantProfile = {
   name: string;
   description: string | null;
   isOpen: boolean;
+  configuredIsOpen: boolean;
   canteenOpen: boolean;
+  operatingMode: CanteenOperatingMode;
   operatingHours: string;
   owner: {
     id: number;
@@ -159,6 +162,11 @@ export type TenantFinanceResponse = {
 
 export type AdminDashboardResponse = {
   date: string;
+  canteen: {
+    mode: CanteenOperatingMode;
+    isOpen: boolean;
+    operatingHours: string;
+  };
   metrics: {
     pendingApplications: number;
     activeTenants: number;
@@ -202,6 +210,7 @@ export type CustomerTenantSummary = {
   name: string;
   description: string | null;
   isOpen: boolean;
+  configuredIsOpen: boolean;
   availableMenuCount: number;
   categories: Array<{ id: number; name: string }>;
 };

@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { apiRequest } from "../../lib/api";
-import type { AdminDashboardResponse, OrderStatus } from "../../types";
+import type {
+  AdminDashboardResponse,
+  CanteenOperatingMode,
+  OrderStatus,
+} from "../../types";
 
 function formatRupiah(amount: number): string {
   return `Rp ${amount.toLocaleString("id-ID")}`;
@@ -26,11 +30,36 @@ const ORDER_STATUS_LABELS: Array<{ key: OrderStatus; label: string; colorClass: 
   { key: "Canceled", label: "Canceled (Dibatalkan)", colorClass: "bg-[#fff2ef] text-[#a4422e]" },
 ];
 
+const CANTEEN_MODE_OPTIONS: Array<{
+  mode: CanteenOperatingMode;
+  title: string;
+  description: string;
+}> = [
+  {
+    mode: "SCHEDULED",
+    title: "Jadwal Normal",
+    description: "Kantin buka 07:00–19:00 WIB; Tenant mengatur status tokonya sendiri.",
+  },
+  {
+    mode: "FORCE_OPEN",
+    title: "Paksa Buka Semua",
+    description: "Semua Tenant aktif dapat menerima order, mengabaikan jam dan status toko.",
+  },
+  {
+    mode: "FORCE_CLOSED",
+    title: "Paksa Tutup Semua",
+    description: "Semua Tenant berhenti menerima order, termasuk pada jam operasional.",
+  },
+];
+
 export function AdminDashboardPage() {
   const [data, setData] = useState<AdminDashboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [lastUpdated, setLastUpdated] = useState<string>("");
+  const [savingCanteenMode, setSavingCanteenMode] = useState(false);
+  const [canteenModeError, setCanteenModeError] = useState("");
+  const [canteenModeNotice, setCanteenModeNotice] = useState("");
 
   const fetchDashboard = useCallback(async () => {
     try {
@@ -50,6 +79,31 @@ export function AdminDashboardPage() {
       setLoading(false);
     }
   }, []);
+
+  async function updateCanteenMode(mode: CanteenOperatingMode): Promise<void> {
+    setSavingCanteenMode(true);
+    setCanteenModeError("");
+    setCanteenModeNotice("");
+    try {
+      const response = await apiRequest<{
+        message: string;
+        canteen: AdminDashboardResponse["canteen"];
+      }>("/admin/canteen-mode", {
+        method: "PATCH",
+        body: JSON.stringify({ mode }),
+      });
+      setData((current) =>
+        current ? { ...current, canteen: response.canteen } : current,
+      );
+      setCanteenModeNotice(response.message);
+    } catch (err) {
+      setCanteenModeError(
+        err instanceof Error ? err.message : "Gagal mengubah mode operasional kantin.",
+      );
+    } finally {
+      setSavingCanteenMode(false);
+    }
+  }
 
   useEffect(() => {
     void fetchDashboard();
@@ -91,6 +145,71 @@ export function AdminDashboardPage() {
         <div role="alert" className="rounded-xl border border-[#f1c8bd] bg-[#fff4f0] px-4 py-3 text-sm text-[#a4422e]">
           {error}
         </div>
+      )}
+
+      {data && (
+        <section className="rounded-2xl border border-[#e3e7de] bg-white p-5">
+          <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-start">
+            <div>
+              <h3 className="text-sm font-extrabold text-[#21352c]">Kontrol Operasional Kantin</h3>
+              <p className="mt-1 text-xs text-[#75837b]">
+                Mode aktif:{" "}
+                <span className="font-bold text-[#287352]">
+                  {CANTEEN_MODE_OPTIONS.find((option) => option.mode === data.canteen.mode)?.title}
+                </span>{" "}
+                • Status global: {data.canteen.isOpen ? "Buka" : "Tutup"}
+              </p>
+            </div>
+            {savingCanteenMode && (
+              <span className="text-xs font-semibold text-[#75837b]">Menyimpan perubahan...</span>
+            )}
+          </div>
+
+          {canteenModeError && (
+            <div role="alert" className="mt-3 rounded-xl border border-[#f1c8bd] bg-[#fff4f0] px-3 py-2 text-xs text-[#a4422e]">
+              {canteenModeError}
+            </div>
+          )}
+          {canteenModeNotice && (
+            <div role="status" className="mt-3 rounded-xl border border-[#cbe2d0] bg-[#f1f8f1] px-3 py-2 text-xs text-[#2d6a46]">
+              {canteenModeNotice}
+            </div>
+          )}
+
+          <div className="mt-4 grid gap-3 md:grid-cols-3">
+            {CANTEEN_MODE_OPTIONS.map((option) => {
+              const selected = data.canteen.mode === option.mode;
+              return (
+                <button
+                  key={option.mode}
+                  type="button"
+                  aria-pressed={selected}
+                  disabled={savingCanteenMode}
+                  onClick={() => void updateCanteenMode(option.mode)}
+                  className={`rounded-xl border p-4 text-left transition disabled:cursor-wait disabled:opacity-60 ${
+                    selected
+                      ? option.mode === "FORCE_CLOSED"
+                        ? "border-[#d9907f] bg-[#fff2ef]"
+                        : "border-[#78b18c] bg-[#eef7ef]"
+                      : "border-[#e3e7de] bg-[#fbfcfa] hover:border-[#afc8b4]"
+                  }`}
+                >
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-extrabold text-[#21352c]">{option.title}</span>
+                    <span
+                      className={`h-3 w-3 rounded-full border ${
+                        selected ? "border-[#287352] bg-[#287352]" : "border-[#aab5ac]"
+                      }`}
+                    />
+                  </span>
+                  <span className="mt-2 block text-xs leading-relaxed text-[#75837b]">
+                    {option.description}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       {data && (

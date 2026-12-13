@@ -28,7 +28,81 @@ function getSmtpConfig() {
 }
 
 export function assertAdminOtpDeliveryConfigured(): void {
+  assertEmailDeliveryConfigured();
+}
+
+export function assertEmailDeliveryConfigured(): void {
   getSmtpConfig();
+}
+
+export function assertTransactionalEmailConfigured(): void {
+  getSmtpConfig();
+  getFrontendUrl();
+}
+
+function getFrontendUrl(): string {
+  const frontendUrl = process.env.FRONTEND_URL;
+  if (!frontendUrl) {
+    throw new EmailConfigurationError();
+  }
+
+  let url: URL;
+  try {
+    url = new URL(frontendUrl);
+  } catch {
+    throw new EmailConfigurationError();
+  }
+
+  if (
+    !["http:", "https:"].includes(url.protocol) ||
+    (process.env.NODE_ENV === "production" && url.protocol !== "https:") ||
+    url.username ||
+    url.password ||
+    url.pathname !== "/" ||
+    url.search ||
+    url.hash
+  ) {
+    throw new EmailConfigurationError();
+  }
+
+  return url.origin;
+}
+
+export async function sendPasswordActionEmail(
+  email: string,
+  token: string,
+  purpose: "INITIAL_SETUP" | "PASSWORD_RESET",
+  tenantId?: string,
+): Promise<void> {
+  const frontendUrl = getFrontendUrl();
+  const link = new URL("/password/setup", frontendUrl);
+  link.searchParams.set("token", token);
+  const isInitialSetup = purpose === "INITIAL_SETUP";
+  await sendMailSafe(
+    email,
+    isInitialSetup ? "Aktivasi akun Tenant Lunchmate" : "Reset password Lunchmate",
+    [
+      isInitialSetup ? "Akun Tenant Anda telah disetujui." : "Admin meminta reset password akun Anda.",
+      "",
+      ...(tenantId ? [`Tenant ID untuk login: ${tenantId}`, ""] : []),
+      `Atur password melalui tautan ini: ${link.toString()}`,
+      "Tautan berlaku selama 30 menit dan hanya dapat digunakan sekali.",
+      "Jika Anda tidak meminta tindakan ini, abaikan email ini.",
+    ].join("\n"),
+    true,
+  );
+}
+
+export async function sendTenantApplicationResultEmail(
+  email: string,
+  reason: string,
+): Promise<void> {
+  await sendMailSafe(
+    email,
+    "Pengajuan Tenant ditolak - Lunchmate",
+    `Pengajuan Tenant Anda ditolak.\nAlasan: ${reason}`,
+    true,
+  );
 }
 
 async function sendMailSafe(to: string, subject: string, text: string, strict: boolean): Promise<void> {

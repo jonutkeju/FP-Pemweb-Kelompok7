@@ -1,3 +1,6 @@
+import type { CanteenOperatingMode } from "@prisma/client";
+import prisma from "../prisma.js";
+
 const CANTEEN_TIMEZONE = "Asia/Jakarta";
 const OPEN_HOUR = 7;
 const CLOSE_HOUR = 19;
@@ -40,12 +43,31 @@ function getJakartaParts(date: Date = new Date()): JakartaClockParts {
   };
 }
 
-/**
- * Canteen opens from 07:00 to 19:00 WIB. Closed between 19:00 and 07:00 WIB.
- */
-export function isCanteenOpenNow(now: Date = new Date()): boolean {
+export function isCanteenOpenNow(
+  mode: CanteenOperatingMode = "SCHEDULED",
+  now: Date = new Date(),
+): boolean {
+  if (mode === "FORCE_OPEN") return true;
+  if (mode === "FORCE_CLOSED") return false;
   const { hour } = getJakartaParts(now);
   return hour >= OPEN_HOUR && hour < CLOSE_HOUR;
+}
+
+export function isTenantOpenNow(
+  tenantIsOpen: boolean,
+  mode: CanteenOperatingMode,
+  now: Date = new Date(),
+): boolean {
+  if (mode === "FORCE_OPEN") return true;
+  return mode !== "FORCE_CLOSED" && tenantIsOpen && isCanteenOpenNow(mode, now);
+}
+
+export async function getCanteenOperatingMode(): Promise<CanteenOperatingMode> {
+  const settings = await prisma.canteenSettings.findUnique({
+    where: { id: 1 },
+    select: { mode: true },
+  });
+  return settings?.mode ?? "SCHEDULED";
 }
 
 /**

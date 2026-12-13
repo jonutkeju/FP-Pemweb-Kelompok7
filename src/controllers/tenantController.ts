@@ -5,9 +5,11 @@ import type { AuthenticatedRequest } from "../middleware/authMiddleware.js";
 import {
   formatQueueId,
   formatQueueSuffix,
+  getCanteenOperatingMode,
   getJakartaDayBounds,
   getQueueServiceDate,
   isCanteenOpenNow,
+  isTenantOpenNow,
 } from "../services/canteenTimeService.js";
 import {
   sendOrderCancellationEmail,
@@ -93,17 +95,8 @@ function formatMenuResponse(menu: {
 export async function getTenantProfile(req: Request, res: Response): Promise<void> {
   const { user } = req as AuthenticatedRequest;
   const tenant = await getOwnedTenant(user.id);
-  const canteenOpen = isCanteenOpenNow();
-
-  // Enforce default closed state outside 07:00 - 19:00 WIB
-  let effectiveIsOpen = tenant.isOpen;
-  if (!canteenOpen && tenant.isOpen) {
-    await prisma.tenant.update({
-      where: { id: tenant.id },
-      data: { isOpen: false },
-    });
-    effectiveIsOpen = false;
-  }
+  const canteenMode = await getCanteenOperatingMode();
+  const canteenOpen = isCanteenOpenNow(canteenMode);
 
   res.status(200).json({
     tenant: {
@@ -112,8 +105,10 @@ export async function getTenantProfile(req: Request, res: Response): Promise<voi
       prefix: tenant.prefix,
       name: tenant.name,
       description: tenant.description,
-      isOpen: effectiveIsOpen,
+      isOpen: isTenantOpenNow(tenant.isOpen, canteenMode),
+      configuredIsOpen: tenant.isOpen,
       canteenOpen,
+      operatingMode: canteenMode,
       operatingHours: "07:00 - 19:00 WIB",
       owner: tenant.user,
     },
@@ -124,8 +119,13 @@ export async function updateTenantStatus(req: Request, res: Response): Promise<v
   const { user } = req as AuthenticatedRequest;
   const { isOpen } = req.body as { isOpen: boolean };
   const tenant = await getOwnedTenant(user.id);
+  const canteenMode = await getCanteenOperatingMode();
 
-  if (isOpen && !isCanteenOpenNow()) {
+  if (canteenMode !== "SCHEDULED") {
+    throw new HttpError(409, "Status toko sedang dipaksa oleh Admin dan tidak dapat diubah.");
+  }
+
+  if (isOpen && !isCanteenOpenNow(canteenMode)) {
     throw new HttpError(
       400,
       "Kantin tutup pada pukul 19:00 hingga 07:00 WIB. Toko tidak dapat dibuka di luar jam operasional.",
@@ -148,7 +148,9 @@ export async function updateTenantStatus(req: Request, res: Response): Promise<v
     message: updated.isOpen ? "Toko berhasil dibuka." : "Toko berhasil ditutup.",
     tenant: {
       ...updated,
-      canteenOpen: isCanteenOpenNow(),
+      configuredIsOpen: updated.isOpen,
+      canteenOpen: isCanteenOpenNow(canteenMode),
+      operatingMode: canteenMode,
     },
   });
 }

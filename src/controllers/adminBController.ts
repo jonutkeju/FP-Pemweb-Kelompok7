@@ -1,7 +1,12 @@
 import type { Request, Response } from "express";
+import type { CanteenOperatingMode } from "@prisma/client";
 import prisma from "../prisma.js";
 import type { AuthenticatedRequest } from "../middleware/authMiddleware.js";
-import { getJakartaDayBounds } from "../services/canteenTimeService.js";
+import {
+  getCanteenOperatingMode,
+  getJakartaDayBounds,
+  isCanteenOpenNow,
+} from "../services/canteenTimeService.js";
 import { HttpError } from "../utils/httpError.js";
 
 function parseCategoryId(raw: unknown): number {
@@ -14,11 +19,19 @@ function parseCategoryId(raw: unknown): number {
 
 export async function getAdminDashboard(_req: Request, res: Response): Promise<void> {
   const { start, end, dateLabel } = getJakartaDayBounds();
+  const canteenMode = await getCanteenOperatingMode();
+  const canteenIsOpen = isCanteenOpenNow(canteenMode);
+  const openTenantsPromise =
+    canteenMode === "FORCE_OPEN"
+      ? Promise.resolve(null)
+      : canteenIsOpen
+        ? prisma.tenant.count({ where: { isOpen: true, user: { status: "ACTIVE" } } })
+        : Promise.resolve(0);
 
   const [
     pendingApplications,
     activeTenants,
-    openTenants,
+    openTenantsFromTenantStatus,
     suspendedTenants,
     activeCustomers,
     totalCategories,
@@ -28,7 +41,7 @@ export async function getAdminDashboard(_req: Request, res: Response): Promise<v
   ] = await Promise.all([
     prisma.tenantApplication.count({ where: { status: "PENDING" } }),
     prisma.tenant.count({ where: { user: { status: "ACTIVE" } } }),
-    prisma.tenant.count({ where: { isOpen: true, user: { status: "ACTIVE" } } }),
+    openTenantsPromise,
     prisma.tenant.count({ where: { user: { status: "SUSPENDED" } } }),
     prisma.user.count({ where: { role: "USER", status: "ACTIVE" } }),
     prisma.category.count(),
@@ -51,6 +64,7 @@ export async function getAdminDashboard(_req: Request, res: Response): Promise<v
       },
     }),
   ]);
+  const openTenants = openTenantsFromTenantStatus ?? activeTenants;
 
   const statusCountsToday = {
     Pending: 0,
@@ -81,6 +95,11 @@ export async function getAdminDashboard(_req: Request, res: Response): Promise<v
 
   res.status(200).json({
     date: dateLabel,
+    canteen: {
+      mode: canteenMode,
+      isOpen: canteenIsOpen,
+      operatingHours: "07:00 - 19:00 WIB",
+    },
     metrics: {
       pendingApplications,
       activeTenants,
@@ -99,6 +118,47 @@ export async function getAdminDashboard(_req: Request, res: Response): Promise<v
       },
     },
     recentAuditLogs,
+  });
+}
+
+export async function updateCanteenOperatingMode(req: Request, res: Response): Promise<void> {
+  const { user } = req as AuthenticatedRequest;
+  const { mode } = req.body as { mode: CanteenOperatingMode };
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const current = await tx.canteenSettings.findUnique({
+      where: { id: 1 },
+      select: { mode: true },
+    });
+    const previousMode = current?.mode ?? "SCHEDULED";
+    const settings = await tx.canteenSettings.upsert({
+      where: { id: 1 },
+      create: { id: 1, mode },
+      update: { mode },
+    });
+
+    if (previousMode !== settings.mode) {
+      await tx.adminAuditLog.create({
+        data: {
+          adminId: user.id,
+          action: "UPDATE_CANTEEN_MODE",
+          objectType: "CanteenSettings",
+          objectId: "1",
+          details: { previousMode, mode: settings.mode },
+        },
+      });
+    }
+
+    return settings;
+  });
+
+  res.status(200).json({
+    message: "Mode operasional kantin berhasil diperbarui.",
+    canteen: {
+      mode: updated.mode,
+      isOpen: isCanteenOpenNow(updated.mode),
+      operatingHours: "07:00 - 19:00 WIB",
+    },
   });
 }
 
