@@ -16,7 +16,9 @@ Lunchmate adalah sistem pemesanan kantin berbasis web dengan banyak Tenant. Cust
 - **Customer (`USER`)**: mendaftar dengan nama, e-mail unik, dan password; mencari Tenant/menu; memilih add-on opsional; menambahkan catatan per item; checkout ke satu Tenant; membayar secara simulasi; membatalkan pesanan yang masih `Pending`; dan melihat riwayat serta nota.
 - **Tenant (`TENANT`)**: mengajukan akun untuk ditinjau Admin. Setelah disetujui, Tenant masuk dengan Tenant ID, e-mail terdaftar, dan password. Tenant mengelola menu, add-on, ketersediaan, status stan, pesanan, dan ringkasan finansial.
 - **TV Display**: layar publik tanpa login, bersifat read-only, menampilkan tiket `Processed` dan `Ready`, serta menyediakan kontrol kembali ke halaman login.
-- **Admin (`ADMIN`)**: satu akun yang diprovisikan secara aman; meninjau aplikasi Tenant, mengelola akun dan kategori, memantau transaksi, melihat ringkasan finansial, dan meninjau audit log. Pendaftaran Admin publik tidak tersedia.
+- **Admin (`ADMIN`)**: satu akun yang diprovisikan secara aman; meninjau aplikasi Tenant, mengelola akun dan kategori, memantau transaksi, melihat ringkasan finansial, meninjau audit log, serta mengatur mode operasional kantin. Pendaftaran Admin publik tidak tersedia.
+
+Admin dapat memilih **Jadwal Normal** (kantin buka 07:00–19:00 WIB dan mengikuti status tiap Tenant), **Paksa Buka Semua** (semua Tenant aktif dapat menerima order tanpa terpengaruh jam maupun status toko), atau **Paksa Tutup Semua** (semua Tenant berhenti menerima order). Mode tersimpan di database, perubahan dicatat di Audit Log, dan status buka/tutup yang dipilih Tenant tetap tersimpan saat override aktif.
 
 Pilihan Admin yang ditampilkan melalui interaksi tambahan pada halaman login hanya membuka UI. Interaksi tersebut bukan autentikasi/otorisasi; backend tetap memeriksa kredensial dan role `ADMIN`. Login Admin memerlukan OTP e-mail yang berlaku satu menit. Tenant tidak menggunakan OTP. Sesi harus diminta login kembali setelah lebih dari 60 menit.
 
@@ -80,7 +82,7 @@ Admin masuk menggunakan akun tunggal yang diprovisikan secara aman, lalu memveri
 
 ## Aturan Tenant, Antrean, dan Display
 
-- Tenant ditutup secara default pada pukul 19.00–07.00 dan tidak dapat dibuka selama jam tersebut.
+- Pada mode normal, kantin hanya menerima pesanan pukul 07.00–19.00 WIB dan status buka/tutup tiap Tenant menentukan apakah Tenant tersebut menerima order. Admin dapat mengesampingkan jadwal dan status semua Tenant dengan mode Paksa Buka atau Paksa Tutup.
 - Prefix antrean Tenant harus unik dan terdiri dari tepat dua huruf kapital (`/^[A-Z]{2}$/`). Nomor antrean berformat `GC001` dan dibuat **hanya** ketika status berubah dari `Ordered` menjadi `Processed`.
 - Urutan antrean direset ke `001` pada pukul 19.00 setiap hari.
 - Display menampilkan hingga tiga tiket `Processed` terbaru dan tiga tiket yang paling baru berubah menjadi `Ready`, lalu memperbarui data setiap 3–5 detik.
