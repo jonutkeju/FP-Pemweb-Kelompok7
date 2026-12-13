@@ -71,6 +71,21 @@ export function AdminLayout({ user, children }: AdminLayoutProps) {
           <NavLink to="/admin/orders" className={navClass}>
             Monitoring Pesanan
           </NavLink>
+          <NavLink to="/admin/applications" className={navClass}>
+            Pengajuan Tenant
+          </NavLink>
+          <NavLink to="/admin/tenants" className={navClass}>
+            Tenant
+          </NavLink>
+          <NavLink to="/admin/accounts" className={navClass}>
+            Akun
+          </NavLink>
+          <NavLink to="/admin/finance" className={navClass}>
+            Keuangan
+          </NavLink>
+          <NavLink to="/admin/audit-logs" className={navClass}>
+            Audit Log
+          </NavLink>
         </nav>
       </header>
 

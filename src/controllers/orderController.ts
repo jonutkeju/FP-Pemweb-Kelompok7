@@ -115,14 +115,19 @@ export async function createOrder(req: Request, res: Response): Promise<void> {
     }>;
   };
 
-  if (!isCanteenOpenNow()) {
-    throw new HttpError(400, "Kantin sedang tutup, tunggu hingga jam 07:00!");
-  }
-
   const now = new Date();
   const qrExpiresAt = new Date(now.getTime() + QRIS_SESSION_DURATION_MS);
 
   const createdOrder = await prisma.$transaction(async (tx) => {
+    const settings = await tx.canteenSettings.findUnique({
+      where: { id: 1 },
+      select: { mode: true },
+    });
+    const canteenMode = settings?.mode ?? "SCHEDULED";
+    if (!isCanteenOpenNow(canteenMode, now)) {
+      throw new HttpError(400, "Kantin sedang tutup, tunggu hingga jam 07:00!");
+    }
+
     const tenant = await tx.tenant.findFirst({
       where: {
         id: tenantId,
@@ -137,7 +142,7 @@ export async function createOrder(req: Request, res: Response): Promise<void> {
       throw new HttpError(404, "Tenant tidak ditemukan atau sedang tidak aktif.");
     }
 
-    if (!tenant.isOpen) {
+    if (canteenMode !== "FORCE_OPEN" && !tenant.isOpen) {
       throw new HttpError(400, "Tenant sedang tutup dan tidak menerima pesanan saat ini.");
     }
 

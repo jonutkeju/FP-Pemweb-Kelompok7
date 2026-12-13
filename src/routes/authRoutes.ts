@@ -11,8 +11,10 @@ import {
   registerCustomer,
   verifyAdminChallenge,
 } from "../controllers/authController.js";
+import { completePasswordAction } from "../controllers/passwordActionController.js";
 import { asyncHandler } from "../middleware/asyncHandler.js";
 import { validateBody } from "../middleware/validateBody.js";
+import { completePasswordActionSchema } from "../schemas/passwordActionSchemas.js";
 import {
   adminCancelSchema,
   adminChallengeSchema,
@@ -45,10 +47,23 @@ const adminVerifyLimiter = rateLimit({
   },
 });
 
+const passwordActionLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 router.post("/register", validateBody(customerRegistrationSchema), asyncHandler(registerCustomer));
 router.post("/login", validateBody(customerLoginSchema), asyncHandler(loginCustomer));
 router.post("/tenant/apply", validateBody(tenantApplicationSchema), asyncHandler(applyAsTenant));
 router.post("/tenant/login", validateBody(tenantLoginSchema), asyncHandler(loginTenant));
+router.post(
+  "/password-action",
+  passwordActionLimiter,
+  validateBody(completePasswordActionSchema),
+  asyncHandler(completePasswordAction),
+);
 router.post(
   "/admin/challenge",
   adminChallengeLimiter,

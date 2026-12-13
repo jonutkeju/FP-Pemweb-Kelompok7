@@ -6,8 +6,7 @@ export async function getDisplayOrders(_req: Request, res: Response): Promise<vo
   const [processedOrders, readyOrders] = await Promise.all([
     prisma.order.findMany({
       where: { status: "Processed", processedAt: { not: null }, queueNumber: { not: null } },
-      orderBy: { processedAt: "desc" },
-      take: 3,
+      orderBy: [{ processedAt: "desc" }, { id: "desc" }],
       select: {
         queueNumber: true,
         processedAt: true,
@@ -20,8 +19,7 @@ export async function getDisplayOrders(_req: Request, res: Response): Promise<vo
         readyAt: { gte: readyAfter },
         queueNumber: { not: null },
       },
-      orderBy: { readyAt: "desc" },
-      take: 3,
+      orderBy: [{ readyAt: "desc" }, { id: "desc" }],
       select: {
         queueNumber: true,
         readyAt: true,
