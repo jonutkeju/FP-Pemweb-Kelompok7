@@ -2,7 +2,11 @@ import type { Request, Response } from "express";
 import type { Prisma } from "@prisma/client";
 import prisma from "../prisma.js";
 import type { AuthenticatedRequest } from "../middleware/authMiddleware.js";
-import { isCanteenOpenNow } from "../services/canteenTimeService.js";
+import {
+  getCanteenOperatingMode,
+  isCanteenOpenNow,
+  isTenantOpenNow,
+} from "../services/canteenTimeService.js";
 import { HttpError } from "../utils/httpError.js";
 
 function parsePositiveInt(raw: unknown, fieldName: string): number {
@@ -13,20 +17,51 @@ function parsePositiveInt(raw: unknown, fieldName: string): number {
   return parsed;
 }
 
+function getQueryString(query: Request["query"], key: string): string {
+  const raw = query[key];
+  if (raw === undefined) return "";
+  if (typeof raw !== "string") {
+    throw new HttpError(400, `Parameter ${key} tidak valid.`);
+  }
+  return raw.trim();
+}
+
+function parseCategoryFilter(raw: string): number | undefined {
+  if (!raw) return undefined;
+  const categoryId = Number(raw);
+  if (!Number.isSafeInteger(categoryId) || categoryId < 1) {
+    throw new HttpError(400, "Filter categoryId tidak valid.");
+  }
+  return categoryId;
+}
+
 function parsePagination(query: Request["query"]) {
-  const page = Math.max(1, Number.parseInt(String(query.page ?? "1"), 10) || 1);
-  const limit = Math.min(100, Math.max(1, Number.parseInt(String(query.limit ?? "20"), 10) || 20));
+  const parse = (raw: unknown, fallback: number, max: number, label: string) => {
+    if (raw === undefined) return fallback;
+    if (typeof raw !== "string" || !/^\d+$/.test(raw)) {
+      throw new HttpError(400, `${label} tidak valid.`);
+    }
+    const value = Number(raw);
+    if (!Number.isSafeInteger(value) || value < 1 || value > max) {
+      throw new HttpError(400, `${label} tidak valid.`);
+    }
+    return value;
+  };
+  const page = parse(query.page, 1, 1_000_000, "Halaman");
+  const limit = parse(query.limit, 20, 100, "Batas data");
   const skip = (page - 1) * limit;
   return { page, limit, skip };
 }
 
 export async function getCustomerProfile(req: Request, res: Response): Promise<void> {
   const { user } = req as AuthenticatedRequest;
-  const canteenOpen = isCanteenOpenNow();
+  const canteenMode = await getCanteenOperatingMode();
+  const canteenOpen = isCanteenOpenNow(canteenMode);
 
   res.status(200).json({
     user,
     canteenOpen,
+    canteenMode,
     operatingHours: "07:00 - 19:00 WIB",
   });
 }
@@ -57,13 +92,25 @@ export async function listCustomerCategories(_req: Request, res: Response): Prom
 }
 
 export async function listCustomerTenants(req: Request, res: Response): Promise<void> {
-  const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
-  const categoryId = req.query.categoryId ? Number(req.query.categoryId) : undefined;
-  const isOpenParam = req.query.isOpen;
-  const sortBy = req.query.sortBy === "createdAt" ? "createdAt" : "name";
-  const sortOrder = req.query.order === "desc" ? "desc" : "asc";
+  const search = getQueryString(req.query, "search");
+  const categoryId = parseCategoryFilter(getQueryString(req.query, "categoryId"));
+  const isOpenParam = getQueryString(req.query, "isOpen");
+  const sortByParam = getQueryString(req.query, "sortBy");
+  const orderParam = getQueryString(req.query, "order");
+  if (isOpenParam && isOpenParam !== "true" && isOpenParam !== "false") {
+    throw new HttpError(400, "Filter isOpen tidak valid.");
+  }
+  if (sortByParam && sortByParam !== "createdAt" && sortByParam !== "name") {
+    throw new HttpError(400, "Kolom pengurutan Tenant tidak valid.");
+  }
+  if (orderParam && orderParam !== "asc" && orderParam !== "desc") {
+    throw new HttpError(400, "Urutan data tidak valid.");
+  }
+  const sortBy = sortByParam === "createdAt" ? "createdAt" : "name";
+  const sortOrder = orderParam === "desc" ? "desc" : "asc";
   const { page, limit, skip } = parsePagination(req.query);
-  const canteenOpen = isCanteenOpenNow();
+  const canteenMode = await getCanteenOperatingMode();
+  const canteenOpen = isCanteenOpenNow(canteenMode);
 
   const where: Prisma.TenantWhereInput = {
     user: { status: "ACTIVE" },
@@ -86,12 +133,16 @@ export async function listCustomerTenants(req: Request, res: Response): Promise<
           },
         }
       : {}),
-    ...(isOpenParam === "true"
-      ? { isOpen: true }
-      : isOpenParam === "false"
-        ? { isOpen: false }
-        : {}),
   };
+  if (isOpenParam) {
+    if (canteenMode === "FORCE_OPEN") {
+      if (isOpenParam === "false") where.id = { in: [] };
+    } else if (canteenMode === "FORCE_CLOSED" || !canteenOpen) {
+      if (isOpenParam === "true") where.id = { in: [] };
+    } else {
+      where.isOpen = isOpenParam === "true";
+    }
+  }
 
   const [total, tenants] = await Promise.all([
     prisma.tenant.count({ where }),
@@ -140,7 +191,8 @@ export async function listCustomerTenants(req: Request, res: Response): Promise<
       prefix: tenant.prefix,
       name: tenant.name,
       description: tenant.description,
-      isOpen: canteenOpen && tenant.isOpen,
+      isOpen: isTenantOpenNow(tenant.isOpen, canteenMode),
+      configuredIsOpen: tenant.isOpen,
       availableMenuCount: tenant._count.menus,
       categories: Array.from(categoryMap.values()).sort((a, b) => a.name.localeCompare(b.name)),
     };
@@ -161,11 +213,21 @@ export async function listCustomerTenants(req: Request, res: Response): Promise<
 
 export async function getCustomerTenantMenus(req: Request, res: Response): Promise<void> {
   const tenantId = parsePositiveInt(req.params.id, "ID Tenant");
-  const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
-  const categoryId = req.query.categoryId ? Number(req.query.categoryId) : undefined;
-  const sortBy = req.query.sortBy === "price" || req.query.sortBy === "name" ? req.query.sortBy : "name";
-  const sortOrder = req.query.order === "desc" ? "desc" : "asc";
-  const canteenOpen = isCanteenOpenNow();
+  const search = getQueryString(req.query, "search");
+  const categoryId = parseCategoryFilter(getQueryString(req.query, "categoryId"));
+  const sortByParam = getQueryString(req.query, "sortBy");
+  const orderParam = getQueryString(req.query, "order");
+  if (sortByParam && sortByParam !== "price" && sortByParam !== "name") {
+    throw new HttpError(400, "Kolom pengurutan menu tidak valid.");
+  }
+  if (orderParam && orderParam !== "asc" && orderParam !== "desc") {
+    throw new HttpError(400, "Urutan data tidak valid.");
+  }
+  const sortBy = sortByParam === "price" ? "price" : "name";
+  const sortOrder = orderParam === "desc" ? "desc" : "asc";
+  const { page, limit, skip } = parsePagination(req.query);
+  const canteenMode = await getCanteenOperatingMode();
+  const canteenOpen = isCanteenOpenNow(canteenMode);
 
   const tenant = await prisma.tenant.findFirst({
     where: {
@@ -201,27 +263,33 @@ export async function getCustomerTenantMenus(req: Request, res: Response): Promi
       : {}),
   };
 
-  const menus = await prisma.menu.findMany({
-    where: menuWhere,
-    orderBy: [{ isAvailable: "desc" }, { [sortBy]: sortOrder }, { id: "asc" }],
-    include: {
-      categories: {
-        include: { category: { select: { id: true, name: true } } },
-      },
-      addonGroups: {
-        orderBy: { id: "asc" },
-        include: {
-          options: { orderBy: { id: "asc" } },
+  const [total, menus] = await Promise.all([
+    prisma.menu.count({ where: menuWhere }),
+    prisma.menu.findMany({
+      where: menuWhere,
+      orderBy: [{ isAvailable: "desc" }, { [sortBy]: sortOrder }, { id: "asc" }],
+      skip,
+      take: limit,
+      include: {
+        categories: {
+          include: { category: { select: { id: true, name: true } } },
+        },
+        addonGroups: {
+          orderBy: { id: "asc" },
+          include: {
+            options: { orderBy: { id: "asc" } },
+          },
         },
       },
-    },
-  });
+    }),
+  ]);
 
   res.status(200).json({
     canteenOpen,
     tenant: {
       ...tenant,
-      isOpen: canteenOpen && tenant.isOpen,
+      isOpen: isTenantOpenNow(tenant.isOpen, canteenMode),
+      configuredIsOpen: tenant.isOpen,
     },
     menus: menus.map((menu) => ({
       id: menu.id,
@@ -238,5 +306,11 @@ export async function getCustomerTenantMenus(req: Request, res: Response): Promi
         options: group.options,
       })),
     })),
+    pagination: {
+      page,
+      limit,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+    },
   });
 }

@@ -33,6 +33,10 @@ export function TenantLayout({ user, children }: TenantLayoutProps) {
 
   useEffect(() => {
     void refreshTenant();
+    const interval = window.setInterval(() => {
+      void refreshTenant();
+    }, 5_000);
+    return () => window.clearInterval(interval);
   }, [refreshTenant]);
 
   async function handleToggleStore(): Promise<void> {
@@ -41,17 +45,28 @@ export function TenantLayout({ user, children }: TenantLayoutProps) {
     setError("");
     setBannerNotice("");
     try {
-      const nextState = !tenant.isOpen;
+      const nextState = !tenant.configuredIsOpen;
       const res = await apiRequest<{
         message: string;
-        tenant: { isOpen: boolean; canteenOpen: boolean };
+        tenant: {
+          isOpen: boolean;
+          configuredIsOpen: boolean;
+          canteenOpen: boolean;
+          operatingMode: TenantProfile["operatingMode"];
+        };
       }>("/tenant/status", {
         method: "PATCH",
         body: JSON.stringify({ isOpen: nextState }),
       });
       setTenant((prev) =>
         prev
-          ? { ...prev, isOpen: res.tenant.isOpen, canteenOpen: res.tenant.canteenOpen }
+          ? {
+              ...prev,
+              isOpen: res.tenant.isOpen,
+              configuredIsOpen: res.tenant.configuredIsOpen,
+              canteenOpen: res.tenant.canteenOpen,
+              operatingMode: res.tenant.operatingMode,
+            }
           : prev,
       );
       setBannerNotice(res.message);
@@ -106,12 +121,20 @@ export function TenantLayout({ user, children }: TenantLayoutProps) {
             {tenant && (
               <button
                 type="button"
-                disabled={toggling || (!tenant.isOpen && !tenant.canteenOpen)}
+                disabled={
+                  toggling ||
+                  tenant.operatingMode !== "SCHEDULED" ||
+                  (!tenant.isOpen && !tenant.canteenOpen)
+                }
                 onClick={() => void handleToggleStore()}
                 title={
-                  !tenant.canteenOpen && !tenant.isOpen
-                    ? "Kantin tutup pukul 19:00 - 07:00 WIB"
-                    : "Ubah status buka/tutup toko"
+                  tenant.operatingMode === "FORCE_OPEN"
+                    ? "Admin sedang memaksa semua Tenant untuk buka"
+                    : tenant.operatingMode === "FORCE_CLOSED"
+                      ? "Admin sedang memaksa semua Tenant untuk tutup"
+                      : !tenant.canteenOpen && !tenant.isOpen
+                        ? "Kantin tutup pukul 19:00 - 07:00 WIB"
+                        : "Ubah status buka/tutup toko"
                 }
                 className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
                   tenant.isOpen
@@ -126,11 +149,15 @@ export function TenantLayout({ user, children }: TenantLayoutProps) {
                 />
                 {toggling
                   ? "Menyimpan..."
-                  : tenant.isOpen
-                    ? "Toko BUKA (Klik untuk Tutup)"
-                    : tenant.canteenOpen
-                      ? "Toko TUTUP (Klik untuk Buka)"
-                      : "Tutup (Di luar 07:00-19:00)"}
+                  : tenant.operatingMode === "FORCE_OPEN"
+                    ? "Paksa Buka oleh Admin"
+                    : tenant.operatingMode === "FORCE_CLOSED"
+                      ? "Paksa Tutup oleh Admin"
+                      : tenant.isOpen
+                        ? "Toko BUKA (Klik untuk Tutup)"
+                        : tenant.canteenOpen
+                          ? "Toko TUTUP (Klik untuk Buka)"
+                          : "Tutup (Di luar 07:00-19:00)"}
               </button>
             )}
 

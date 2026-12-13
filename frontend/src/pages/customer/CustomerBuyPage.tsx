@@ -4,12 +4,14 @@ import type {
   CustomerMenu,
   CustomerOrder,
   CustomerTenantSummary,
+  CanteenOperatingMode,
   GlobalCategory,
 } from "../../types";
 import { formatRupiah } from "../../lib/format";
 
 type CustomerBuyPageProps = {
   canteenOpen: boolean;
+  canteenMode: CanteenOperatingMode;
   openQrisOverlay: (order: CustomerOrder) => void;
   activeQrisOrder: CustomerOrder | null;
 };
@@ -33,6 +35,7 @@ function computeCartEntryPrice(entry: CartEntry): number {
 
 export function CustomerBuyPage({
   canteenOpen,
+  canteenMode,
   openQrisOverlay,
   activeQrisOrder,
 }: CustomerBuyPageProps) {
@@ -40,6 +43,8 @@ export function CustomerBuyPage({
   const [categories, setCategories] = useState<GlobalCategory[]>([]);
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
+  const [tenantPage, setTenantPage] = useState(1);
+  const [tenantTotalPages, setTenantTotalPages] = useState(1);
   const [loadingTenants, setLoadingTenants] = useState(true);
   const [tenantsError, setTenantsError] = useState("");
 
@@ -47,6 +52,8 @@ export function CustomerBuyPage({
   const [selectedTenant, setSelectedTenant] = useState<CustomerTenantSummary | null>(null);
   const [tenantMenus, setTenantMenus] = useState<CustomerMenu[]>([]);
   const [menuSearch, setMenuSearch] = useState("");
+  const [menuPage, setMenuPage] = useState(1);
+  const [menuTotalPages, setMenuTotalPages] = useState(1);
   const [loadingMenus, setLoadingMenus] = useState(false);
   const [menusError, setMenusError] = useState("");
   const [cartStack, setCartStack] = useState<CartEntry[]>([]);
@@ -57,19 +64,30 @@ export function CustomerBuyPage({
   const [addonMenuTarget, setAddonMenuTarget] = useState<CustomerMenu | null>(null);
   const [selectedOptionIds, setSelectedOptionIds] = useState<number[]>([]);
   const [addonNotes, setAddonNotes] = useState("");
+  const selectedTenantIsOpen =
+    canteenMode === "FORCE_OPEN"
+      ? true
+      : canteenMode === "FORCE_CLOSED"
+        ? false
+        : canteenOpen && Boolean(selectedTenant?.configuredIsOpen);
 
   const fetchTenantsAndCategories = useCallback(async () => {
     try {
       const params = new URLSearchParams();
-      params.set("limit", "50");
+      params.set("limit", "12");
+      params.set("page", String(tenantPage));
       if (search.trim()) params.set("search", search.trim());
       if (categoryFilter) params.set("categoryId", categoryFilter);
 
       const [tenantsRes, catRes] = await Promise.all([
-        apiRequest<{ data: CustomerTenantSummary[] }>(`/customer/tenants?${params.toString()}`),
+        apiRequest<{
+          data: CustomerTenantSummary[];
+          pagination: { totalPages: number };
+        }>(`/customer/tenants?${params.toString()}`),
         apiRequest<{ categories: GlobalCategory[] }>("/customer/categories"),
       ]);
       setTenants(tenantsRes.data);
+      setTenantTotalPages(tenantsRes.pagination.totalPages);
       setCategories(catRes.categories);
       setTenantsError("");
     } catch (err) {
@@ -77,25 +95,30 @@ export function CustomerBuyPage({
     } finally {
       setLoadingTenants(false);
     }
-  }, [categoryFilter, search]);
+  }, [categoryFilter, search, tenantPage]);
 
   useEffect(() => {
     void fetchTenantsAndCategories();
   }, [fetchTenantsAndCategories]);
 
-  const loadTenantMenus = useCallback(async (tenantId: number, searchTerm: string) => {
+  const loadTenantMenus = useCallback(async (tenantId: number, searchTerm: string, page = 1) => {
     setLoadingMenus(true);
     setMenusError("");
     try {
       const params = new URLSearchParams();
       if (searchTerm.trim()) params.set("search", searchTerm.trim());
+      params.set("page", String(page));
+      params.set("limit", "12");
       const query = params.toString();
       const res = await apiRequest<{
         tenant: CustomerTenantSummary;
         menus: CustomerMenu[];
+        pagination: { totalPages: number };
       }>(`/customer/tenants/${tenantId}/menus${query ? `?${query}` : ""}`);
       setSelectedTenant((prev) => (prev ? { ...prev, ...res.tenant } : res.tenant));
       setTenantMenus(res.menus);
+      setMenuPage(page);
+      setMenuTotalPages(res.pagination.totalPages);
     } catch (err) {
       setMenusError(err instanceof Error ? err.message : "Gagal memuat menu tenant.");
     } finally {
@@ -106,6 +129,7 @@ export function CustomerBuyPage({
   function openTenantOverlay(tenant: CustomerTenantSummary): void {
     setSelectedTenant(tenant);
     setMenuSearch("");
+    setMenuPage(1);
     setCartStack([]);
     setCheckoutError("");
     setAddonMenuTarget(null);
@@ -115,13 +139,14 @@ export function CustomerBuyPage({
   function closeTenantOverlay(): void {
     setSelectedTenant(null);
     setTenantMenus([]);
+    setMenuPage(1);
     setCartStack([]);
     setCheckoutError("");
     setAddonMenuTarget(null);
   }
 
   function handleMenuPlusClick(menu: CustomerMenu): void {
-    if (!canteenOpen || !selectedTenant?.isOpen || !menu.isAvailable) {
+    if (!canteenOpen || !selectedTenantIsOpen || !menu.isAvailable) {
       return;
     }
     setCheckoutError("");
@@ -267,13 +292,21 @@ export function CustomerBuyPage({
             <input
               type="search"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setLoadingTenants(true);
+                setSearch(e.target.value);
+                setTenantPage(1);
+              }}
               placeholder="Cari nama tenant atau menu..."
               className="w-full rounded-xl border border-[#dce3db] bg-[#fbfcfa] px-3.5 py-2 text-sm text-[#23332f] placeholder:text-[#98a39c] focus:border-[#287352] focus:outline-none sm:w-64"
             />
             <select
               value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
+              onChange={(e) => {
+                setLoadingTenants(true);
+                setCategoryFilter(e.target.value);
+                setTenantPage(1);
+              }}
               aria-label="Filter kategori menu"
               className="rounded-xl border border-[#dce3db] bg-[#fbfcfa] px-3 py-2 text-sm font-medium text-[#23332f] focus:border-[#287352] focus:outline-none"
             >
@@ -324,7 +357,14 @@ export function CustomerBuyPage({
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {tenants.map((tenant) => (
+          {tenants.map((tenant) => {
+            const tenantIsOpen =
+              canteenMode === "FORCE_OPEN"
+                ? true
+                : canteenMode === "FORCE_CLOSED"
+                  ? false
+                  : canteenOpen && tenant.configuredIsOpen;
+            return (
             <button
               key={tenant.id}
               type="button"
@@ -349,12 +389,12 @@ export function CustomerBuyPage({
 
                   <span
                     className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${
-                      tenant.isOpen
+                      tenantIsOpen
                         ? "border-[#b9dec5] bg-[#eaf6ee] text-[#1f6a46]"
                         : "border-[#f1c8bd] bg-[#fff2ef] text-[#a4422e]"
                     }`}
                   >
-                    {tenant.isOpen ? "Buka" : "Tutup"}
+                    {tenantIsOpen ? "Buka" : "Tutup"}
                   </span>
                 </div>
 
@@ -379,7 +419,17 @@ export function CustomerBuyPage({
                 </span>
               </div>
             </button>
-          ))}
+            );
+          })}
+        </div>
+      )}
+      {!loadingTenants && tenants.length > 0 && tenantTotalPages > 1 && (
+        <div className="flex items-center justify-between rounded-xl border border-[#e3e7de] bg-white px-4 py-3">
+          <span className="text-xs text-[#75837b]">Halaman {tenantPage} dari {tenantTotalPages}</span>
+          <div className="flex gap-2">
+            <button type="button" disabled={tenantPage <= 1} onClick={() => { setLoadingTenants(true); setTenantPage((page) => page - 1); }} className="rounded-lg border border-[#dce3db] px-3 py-1.5 text-xs font-bold disabled:opacity-40">Sebelumnya</button>
+            <button type="button" disabled={tenantPage >= tenantTotalPages} onClick={() => { setLoadingTenants(true); setTenantPage((page) => page + 1); }} className="rounded-lg border border-[#dce3db] px-3 py-1.5 text-xs font-bold disabled:opacity-40">Berikutnya</button>
+          </div>
         </div>
       )}
 
@@ -405,12 +455,12 @@ export function CustomerBuyPage({
                     </h2>
                     <span
                       className={`rounded-full border px-2 py-0.5 text-[11px] font-extrabold ${
-                        selectedTenant.isOpen
+                        selectedTenantIsOpen
                           ? "border-[#b9dec5] bg-[#eaf6ee] text-[#1f6a46]"
                           : "border-[#f1c8bd] bg-[#fff2ef] text-[#a4422e]"
                       }`}
                     >
-                      {selectedTenant.isOpen ? "Buka" : "Tutup"}
+                      {selectedTenantIsOpen ? "Buka" : "Tutup"}
                     </span>
                   </div>
                   <p className="text-xs text-[#75837b]">
@@ -438,7 +488,8 @@ export function CustomerBuyPage({
                   onChange={(e) => {
                     const val = e.target.value;
                     setMenuSearch(val);
-                    void loadTenantMenus(selectedTenant.id, val);
+                    setMenuPage(1);
+                    void loadTenantMenus(selectedTenant.id, val, 1);
                   }}
                   placeholder={`Cari menu di ${selectedTenant.name}...`}
                   className="w-full rounded-xl border border-[#dce3db] bg-white px-3.5 py-2 text-sm text-[#23332f] placeholder:text-[#98a39c] focus:border-[#287352] focus:outline-none sm:max-w-sm"
@@ -447,7 +498,7 @@ export function CustomerBuyPage({
                   <p className="text-xs font-extrabold text-[#a4422e]">
                     Kantin sedang tutup, tunggu hingga jam 07:00!
                   </p>
-                ) : !selectedTenant.isOpen ? (
+                ) : !selectedTenantIsOpen ? (
                   <p className="text-xs font-extrabold text-[#a4422e]">
                     Tenant ini sedang tutup dan tidak menerima pesanan.
                   </p>
@@ -475,7 +526,7 @@ export function CustomerBuyPage({
                 <div className="grid gap-3.5 sm:grid-cols-2">
                   {tenantMenus.map((menu) => {
                     const count = menuCountMap.get(menu.id) ?? 0;
-                    const canAdd = canteenOpen && selectedTenant.isOpen && menu.isAvailable;
+                    const canAdd = canteenOpen && selectedTenantIsOpen && menu.isAvailable;
 
                     return (
                       <article
@@ -552,6 +603,15 @@ export function CustomerBuyPage({
                       </article>
                     );
                   })}
+                </div>
+              )}
+              {!loadingMenus && tenantMenus.length > 0 && menuTotalPages > 1 && (
+                <div className="flex items-center justify-between rounded-xl border border-[#e3e7de] bg-white px-4 py-3">
+                  <span className="text-xs text-[#75837b]">Halaman menu {menuPage} dari {menuTotalPages}</span>
+                  <div className="flex gap-2">
+                    <button type="button" disabled={menuPage <= 1} onClick={() => void loadTenantMenus(selectedTenant.id, menuSearch, menuPage - 1)} className="rounded-lg border border-[#dce3db] px-3 py-1.5 text-xs font-bold disabled:opacity-40">Sebelumnya</button>
+                    <button type="button" disabled={menuPage >= menuTotalPages} onClick={() => void loadTenantMenus(selectedTenant.id, menuSearch, menuPage + 1)} className="rounded-lg border border-[#dce3db] px-3 py-1.5 text-xs font-bold disabled:opacity-40">Berikutnya</button>
+                  </div>
                 </div>
               )}
 
@@ -644,7 +704,12 @@ export function CustomerBuyPage({
 
                 <button
                   type="button"
-                  disabled={submittingOrder || cartStack.length === 0 || !canteenOpen || !selectedTenant.isOpen}
+                  disabled={
+                    submittingOrder ||
+                    cartStack.length === 0 ||
+                    !canteenOpen ||
+                    !selectedTenantIsOpen
+                  }
                   onClick={() => void handleSubmitOrder()}
                   className="w-full rounded-xl bg-[#287352] px-6 py-3 text-sm font-extrabold text-white shadow-sm transition hover:bg-[#205f43] disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
                 >

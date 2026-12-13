@@ -16,7 +16,9 @@ Lunchmate adalah sistem pemesanan kantin berbasis web dengan banyak Tenant. Cust
 - **Customer (`USER`)**: mendaftar dengan nama, e-mail unik, dan password; mencari Tenant/menu; memilih add-on opsional; menambahkan catatan per item; checkout ke satu Tenant; membayar secara simulasi; membatalkan pesanan yang masih `Pending`; dan melihat riwayat serta nota.
 - **Tenant (`TENANT`)**: mengajukan akun untuk ditinjau Admin. Setelah disetujui, Tenant masuk dengan Tenant ID, e-mail terdaftar, dan password. Tenant mengelola menu, add-on, ketersediaan, status stan, pesanan, dan ringkasan finansial.
 - **TV Display**: layar publik tanpa login, bersifat read-only, menampilkan tiket `Processed` dan `Ready`, serta menyediakan kontrol kembali ke halaman login.
-- **Admin (`ADMIN`)**: satu akun yang diprovisikan secara aman; meninjau aplikasi Tenant, mengelola akun dan kategori, memantau transaksi, melihat ringkasan finansial, dan meninjau audit log. Pendaftaran Admin publik tidak tersedia.
+- **Admin (`ADMIN`)**: satu akun yang diprovisikan secara aman; meninjau aplikasi Tenant, mengelola akun dan kategori, memantau transaksi, melihat ringkasan finansial, meninjau audit log, serta mengatur mode operasional kantin. Pendaftaran Admin publik tidak tersedia.
+
+Admin dapat memilih **Jadwal Normal** (kantin buka 07:00–19:00 WIB dan mengikuti status tiap Tenant), **Paksa Buka Semua** (semua Tenant aktif dapat menerima order tanpa terpengaruh jam maupun status toko), atau **Paksa Tutup Semua** (semua Tenant berhenti menerima order). Mode tersimpan di database, perubahan dicatat di Audit Log, dan status buka/tutup yang dipilih Tenant tetap tersimpan saat override aktif.
 
 Pilihan Admin yang ditampilkan melalui interaksi tambahan pada halaman login hanya membuka UI. Interaksi tersebut bukan autentikasi/otorisasi; backend tetap memeriksa kredensial dan role `ADMIN`. Login Admin memerlukan OTP e-mail yang berlaku satu menit. Tenant tidak menggunakan OTP. Sesi harus diminta login kembali setelah lebih dari 60 menit.
 
@@ -80,7 +82,7 @@ Admin masuk menggunakan akun tunggal yang diprovisikan secara aman, lalu memveri
 
 ## Aturan Tenant, Antrean, dan Display
 
-- Tenant ditutup secara default pada pukul 19.00–07.00 dan tidak dapat dibuka selama jam tersebut.
+- Pada mode normal, kantin hanya menerima pesanan pukul 07.00–19.00 WIB dan status buka/tutup tiap Tenant menentukan apakah Tenant tersebut menerima order. Admin dapat mengesampingkan jadwal dan status semua Tenant dengan mode Paksa Buka atau Paksa Tutup.
 - Prefix antrean Tenant harus unik dan terdiri dari tepat dua huruf kapital (`/^[A-Z]{2}$/`). Nomor antrean berformat `GC001` dan dibuat **hanya** ketika status berubah dari `Ordered` menjadi `Processed`.
 - Urutan antrean direset ke `001` pada pukul 19.00 setiap hari.
 - Display menampilkan hingga tiga tiket `Processed` terbaru dan tiga tiket yang paling baru berubah menjadi `Ready`, lalu memperbarui data setiap 3–5 detik.
@@ -97,7 +99,7 @@ Admin masuk menggunakan akun tunggal yang diprovisikan secara aman, lalu memveri
 
 ## Status Implementasi
 
-README ini merangkum rancangan produk, bukan klaim bahwa seluruh fitur sudah selesai. Saat ini fondasi database, autentikasi Customer, sebagian alur Tenant/Admin, dan TV Display telah tersedia. Fitur pemesanan Customer, dashboard/menu Tenant, serta sebagian besar manajemen dan pelaporan Admin masih dalam pengerjaan. Rincian terkini ada di [PRD.md](./PRD.md).
+Alur utama Customer, Tenant, Display, dan Admin sudah tersedia. Cakupan pengujian API/integrasi masih parsial; verifikasi penuh melalui browser, SMTP staging, dan deployment produksi belum dilakukan. Status terperinci ada di [PRD.md](./PRD.md).
 
 ## Menjalankan Proyek secara Lokal
 
@@ -106,7 +108,8 @@ Buat file `.env` lokal secara manual; file ini tidak boleh di-commit. Isi konfig
 - `DATABASE_URL`: URL PostgreSQL langsung untuk Prisma migration.
 - `DATABASE_URL_POOLED`: URL PostgreSQL pooled untuk koneksi runtime.
 - `JWT_SECRET`: secret acak minimal 32 karakter.
-- `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, dan `MAIL_FROM`: konfigurasi pengiriman OTP Admin dan e-mail aplikasi.
+- `FRONTEND_URL`: origin frontend yang dipakai dalam tautan setup/reset password (lokal: `http://localhost:5173`; production wajib HTTPS).
+- `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, dan `MAIL_FROM`: konfigurasi pengiriman OTP Admin dan e-mail aplikasi. Simpan nilai production di secret manager, bukan di repository.
 
 Install dependency dari root proyek dan frontend, lalu siapkan database:
 
@@ -138,11 +141,35 @@ npm run admin:provision
 
 Password Admin dimasukkan secara interaktif dan tidak ditampilkan. Tidak ada kredensial Admin bawaan di source code. OTP Admin tidak dapat diuji end-to-end sampai layanan SMTP dan akun Admin environment tersebut siap.
 
+### Build dan deployment
+
+Build terverifikasi untuk API dan frontend:
+
+```bash
+npm run build
+```
+
+`npm run build` juga memerlukan `DATABASE_URL` tersedia sebagai secret saat Prisma Client dibuat (proses generate tidak membuka koneksi database). `npm start` menjalankan API hasil build pada `PORT` dan `HOST`; pada container, set `HOST=0.0.0.0` dan `NODE_ENV=production`. Frontend statis dihasilkan pada `frontend/dist`. Saat deploy, sajikan frontend dengan fallback SPA ke `index.html` dan reverse-proxy `/api` pada origin yang sama ke API (frontend memakai URL relatif `/api`). Set `FRONTEND_URL` ke origin HTTPS yang benar, sediakan `DATABASE_URL` langsung untuk migrasi dan `DATABASE_URL_POOLED` untuk runtime, lalu jalankan migrasi rilis sebelum aplikasi menerima trafik:
+
+```bash
+npm run db:deploy
+npm start
+```
+
+Jangan menjalankan `db:migrate` terhadap database produksi; gunakan migrasi yang sudah direview melalui `db:deploy`. Deployment platform belum dipilih atau dilakukan. Sebelum rilis, konfigurasi SMTP dan secrets melalui platform, provision satu Admin dengan `npm run admin:provision`, lalu jalankan smoke test staging untuk login/OTP, approval Tenant, setup/reset password, alur pembayaran simulasi, dan Display.
+
+Tes API/integrasi memerlukan database PostgreSQL yang skemanya sudah dimigrasikan serta `JWT_SECRET` valid. Email approval/reset diuji menggunakan SMTP stub lokal dan tidak dikirim ke alamat eksternal. Tes membuat fixture unik dan menghapusnya setelah selesai:
+
+```bash
+npm test
+```
+
 Pemeriksaan proyek:
 
 ```bash
 # Dari root
 npm run typecheck
+npm run build
 
 # Dari frontend
 npm run build
@@ -182,6 +209,7 @@ erDiagram
     Order ||--o{ OrderStatusHistory : "riwayat status"
     User o|--o{ OrderStatusHistory : "aktor perubahan"
     User ||--o{ AdminOtp : "challenge OTP admin"
+    User ||--o{ PasswordActionToken : "setup/reset password sekali pakai"
     User ||--o{ AdminAuditLog : "aksi admin"
 
     User {
@@ -204,6 +232,16 @@ erDiagram
         timestamp reviewedAt "nullable"
         text rejectionReason "nullable"
         int reviewedById FK "nullable"
+    }
+
+    PasswordActionToken {
+        text id PK
+        int userId FK
+        PasswordActionPurpose purpose "INITIAL_SETUP, PASSWORD_RESET"
+        text tokenHash UK
+        timestamp expiresAt
+        timestamp usedAt "nullable"
+        timestamp invalidatedAt "nullable"
     }
 
     Tenant {

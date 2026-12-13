@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, NavLink, useNavigate } from "react-router";
 import { apiRequest } from "../lib/api";
-import type { CustomerOrder, OrderStatus, SessionUser } from "../types";
+import type {
+  CanteenOperatingMode,
+  CustomerOrder,
+  OrderStatus,
+  SessionUser,
+} from "../types";
 import { CustomerQrisModal } from "./CustomerQrisModal";
 
 type CustomerLayoutProps = {
@@ -9,6 +14,7 @@ type CustomerLayoutProps = {
   children: (context: {
     customerName: string;
     canteenOpen: boolean;
+    canteenMode: CanteenOperatingMode;
     openQrisOverlay: (order: CustomerOrder) => void;
     activeQrisOrder: CustomerOrder | null;
   }) => ReactNode;
@@ -31,6 +37,7 @@ export function CustomerLayout({ user, children }: CustomerLayoutProps) {
   const navigate = useNavigate();
   const [customerName, setCustomerName] = useState(user.name);
   const [canteenOpen, setCanteenOpen] = useState(true);
+  const [canteenMode, setCanteenMode] = useState<CanteenOperatingMode>("SCHEDULED");
   const [profileLoaded, setProfileLoaded] = useState(false);
 
   // Editable customer name state
@@ -90,7 +97,11 @@ export function CustomerLayout({ user, children }: CustomerLayoutProps) {
     async function initCustomerState(): Promise<void> {
       try {
         const [profileRes, activeQrisRes] = await Promise.all([
-          apiRequest<{ user: SessionUser; canteenOpen: boolean }>("/customer/profile"),
+          apiRequest<{
+            user: SessionUser;
+            canteenOpen: boolean;
+            canteenMode: CanteenOperatingMode;
+          }>("/customer/profile"),
           apiRequest<{ order: CustomerOrder | null }>("/orders/active-qris"),
         ]);
         if (!active) return;
@@ -98,6 +109,7 @@ export function CustomerLayout({ user, children }: CustomerLayoutProps) {
         setCustomerName(profileRes.user.name);
         setDraftName(profileRes.user.name);
         setCanteenOpen(profileRes.canteenOpen);
+        setCanteenMode(profileRes.canteenMode);
         setProfileLoaded(true);
 
         if (activeQrisRes.order) {
@@ -123,12 +135,18 @@ export function CustomerLayout({ user, children }: CustomerLayoutProps) {
 
     // Refresh canteen operating status periodically
     const profileInterval = window.setInterval(() => {
-      void apiRequest<{ canteenOpen: boolean }>("/customer/profile")
+      void apiRequest<{
+        canteenOpen: boolean;
+        canteenMode: CanteenOperatingMode;
+      }>("/customer/profile")
         .then((res) => {
-          if (active) setCanteenOpen(res.canteenOpen);
+          if (active) {
+            setCanteenOpen(res.canteenOpen);
+            setCanteenMode(res.canteenMode);
+          }
         })
         .catch(() => {});
-    }, 30_000);
+    }, 5_000);
 
     return () => {
       active = false;
@@ -391,6 +409,7 @@ export function CustomerLayout({ user, children }: CustomerLayoutProps) {
         {children({
           customerName,
           canteenOpen,
+          canteenMode,
           openQrisOverlay,
           activeQrisOrder,
         })}

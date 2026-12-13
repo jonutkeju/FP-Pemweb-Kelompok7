@@ -23,6 +23,17 @@ enum ApplicationStatus {
   REJECTED
 }
 
+enum PasswordActionPurpose {
+  INITIAL_SETUP
+  PASSWORD_RESET
+}
+
+enum CanteenOperatingMode {
+  SCHEDULED
+  FORCE_OPEN
+  FORCE_CLOSED
+}
+
 enum OrderStatus {
   Pending
   Ordered
@@ -44,6 +55,7 @@ model User {
   customerOrders       Order[]              @relation("CustomerOrders")
   reviewedApplications TenantApplication[]  @relation("ApplicationReviewer")
   adminOtps            AdminOtp[]
+  passwordActionTokens PasswordActionToken[]
   statusChanges        OrderStatusHistory[] @relation("StatusActor")
   auditLogs            AdminAuditLog[]
 }
@@ -225,6 +237,21 @@ model AdminOtp {
   @@index([adminId, expiresAt])
 }
 
+model PasswordActionToken {
+  id            String                @id @default(cuid())
+  userId        Int
+  purpose       PasswordActionPurpose
+  tokenHash     String                @unique
+  expiresAt     DateTime
+  usedAt        DateTime?
+  invalidatedAt DateTime?
+  createdAt     DateTime              @default(now())
+  user          User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose, createdAt])
+  @@index([expiresAt])
+}
+
 model AdminAuditLog {
   id         Int      @id @default(autoincrement())
   adminId    Int
@@ -237,4 +264,10 @@ model AdminAuditLog {
 
   @@index([adminId, createdAt])
   @@index([objectType, objectId])
+}
+
+model CanteenSettings {
+  id        Int                  @id @default(1)
+  mode      CanteenOperatingMode @default(SCHEDULED)
+  updatedAt DateTime             @updatedAt
 }
