@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { CanteenIllustration } from "../../components/CanteenIllustration";
 import { apiRequest } from "../../lib/api";
 import type {
   CustomerMenu,
@@ -281,11 +282,14 @@ export function CustomerBuyPage({
       {/* Header & Search */}
       <div className="rounded-2xl border border-[#e3e7de] bg-white p-5">
         <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
-          <div>
-            <h2 className="text-xl font-extrabold text-[#21352c]">Pesan Makanan & Minuman</h2>
-            <p className="mt-1 text-xs text-[#75837b]">
-              Pilih satu tenant per transaksi untuk melihat daftar menu, tambah opsi add-on, dan bayar via QRIS simulasi.
-            </p>
+          <div className="flex items-center gap-3">
+            <CanteenIllustration className="customer-food-accent hidden sm:block" />
+            <div>
+              <h2 className="text-xl font-extrabold text-[#21352c]">Pesan Makanan & Minuman</h2>
+              <p className="mt-1 text-xs text-[#75837b]">
+                Pilih satu tenant per transaksi untuk melihat daftar menu, tambah opsi add-on, dan bayar via QRIS simulasi.
+              </p>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
