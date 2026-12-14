@@ -16,6 +16,7 @@
     "start": "node dist/server.js",
     "api:dev": "tsx watch src/server.ts",
     "admin:provision": "tsx src/scripts/provisionAdmin.ts",
+    "admin:password-reset": "tsx src/scripts/resetAdminPassword.ts",
     "demo:seed": "tsx src/scripts/seedDemoTenants.ts"
   },
   "keywords": [],
