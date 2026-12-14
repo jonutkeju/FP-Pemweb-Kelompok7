@@ -111,7 +111,9 @@ function DisplayPage() {
     <main className="display-grid min-h-screen px-4 py-5 text-white sm:px-8 sm:py-7">
       <header className="mx-auto flex max-w-7xl items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#287352] text-lg font-black">L</span>
+          <span className="grid h-10 w-10 place-items-center rounded-xl border border-white/10 bg-white/95 p-1.5">
+            <img src="/icon.png" alt="" className="h-full w-full object-contain" />
+          </span>
           <div>
             <p className="font-extrabold tracking-tight">Lunchmate</p>
             <p className="text-xs text-white/45">TV Display Kantin</p>

@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
+import { CanteenIllustration } from "../components/CanteenIllustration";
 import { apiRequest, ApiError } from "../lib/api";
 import type { SessionUser } from "../types";
-import "../App.css";
 
 type Role = "CUSTOMER" | "TENANT" | "ADMIN";
 type Mode = "signup" | "login";
@@ -25,17 +25,6 @@ function getHomeRouteByRole(role: SessionUser["role"]): string {
   if (role === "TENANT") return "/tenant";
   if (role === "ADMIN") return "/admin";
   return "/customer";
-}
-
-function BowlMark() {
-  return (
-    <svg viewBox="0 0 40 40" className="h-10 w-10" aria-hidden="true">
-      <rect width="40" height="40" rx="14" fill="#287352" />
-      <path d="M9 21h22c-1.2 7-5.2 10.5-11 10.5S10.2 28 9 21Z" fill="#fff8e4" />
-      <path d="M8 18c2.6-2.7 5.3-2.7 8 0 2.7-2.7 5.4-2.7 8 0 2.7-2.7 5.4-2.7 8 0" fill="none" stroke="#f4c96b" strokeWidth="2.4" strokeLinecap="round" />
-      <path d="M14 12c-1-1.2-.8-2.4.3-3.5M21 12c-1-1.2-.8-2.4.3-3.5M27 12c-1-1.2-.8-2.4.3-3.5" fill="none" stroke="#fff8e4" strokeWidth="1.6" strokeLinecap="round" />
-    </svg>
-  );
 }
 
 function AuthPage() {
@@ -274,7 +263,7 @@ function AuthPage() {
       <div className="mx-auto max-w-6xl">
         <header className="flex items-center justify-between">
           <a href="/" className="flex items-center gap-3 no-underline" aria-label="Lunchmate beranda">
-            <BowlMark />
+            <img src="/icon.png" alt="" className="h-10 w-10 object-contain" />
             <span className="text-xl font-extrabold tracking-tight text-[#23332f]">lunchmate</span>
           </a>
           <Link
@@ -292,32 +281,22 @@ function AuthPage() {
               Satu kantin, banyak pilihan
             </div>
             <h1 className="max-w-xl text-5xl font-black leading-[1.08] tracking-[-0.05em] text-[#21352c] lg:text-6xl">
-              Makan enak,
+              Never Munch
               <br />
-              <span className="font-serif font-medium italic text-[#d66b43]">antre lebih singkat.</span>
+              <span className="font-serif font-medium italic text-[#d66b43]">Late Again!</span>
             </h1>
             <p className="mt-5 max-w-md text-base leading-7 text-[#718078]">
               Pesan dari tenant favoritmu, pantau antrean, lalu ambil saat sudah siap.
             </p>
 
-            <div className="relative mt-9 max-w-md overflow-hidden rounded-[2rem] border border-white bg-[#e6eddc] p-5 shadow-[0_24px_70px_rgba(52,77,55,0.12)]">
-              <div className="food-art mx-auto flex aspect-[1.65] max-w-sm items-center justify-center rounded-[1.5rem]">
-                <div className="rounded-2xl border border-white/60 bg-white/85 px-4 py-3 shadow-lg backdrop-blur">
-                  <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#748178]">Contoh tiket</p>
-                  <div className="mt-1 flex items-center gap-2">
-                    <span className="text-2xl font-black tracking-tight text-[#25382f]">GC<span className="text-[#d66b43]">008</span></span>
-                    <span className="rounded-full bg-[#e5f1e4] px-2 py-1 text-[10px] font-bold text-[#3d7552]">Diproses</span>
-                  </div>
-                </div>
-              </div>
-              <div className="mt-4 flex items-center justify-between px-1 text-sm">
-                <span className="font-semibold text-[#41584a]">Dibuat untuk kantin kampus</span>
-                <span className="text-[#d66b43]" aria-hidden="true">✦ ✦ ✦</span>
-              </div>
+            <div className="auth-food-stage">
+              <CanteenIllustration className="auth-food-art" />
+              <img src="/icon.png" alt="" className="auth-food-logo" loading="lazy" decoding="async" />
             </div>
           </section>
 
           <section className="auth-card mx-auto w-full max-w-[500px] rounded-[2rem] border border-white bg-white p-5 sm:p-8">
+            <CanteenIllustration className="auth-mobile-food-art" />
             <div className="mb-6">
               <p className="text-xs font-bold uppercase tracking-[0.17em] text-[#75927b]">Selamat datang</p>
               <h2 className="mt-2 text-3xl font-extrabold tracking-tight text-[#23332f]">

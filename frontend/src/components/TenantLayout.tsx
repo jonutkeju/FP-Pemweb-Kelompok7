@@ -93,7 +93,7 @@ export function TenantLayout({ user, children }: TenantLayoutProps) {
     }`;
 
   return (
-    <div className="min-h-screen bg-[#f7f6f1] text-[#23332f]">
+    <div className="editorial-shell min-h-screen text-[#23332f]">
       <header className="sticky top-0 z-20 border-b border-[#e3e7de] bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
           <div className="flex items-center gap-3">

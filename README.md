@@ -9,7 +9,6 @@ Lunchmate adalah sistem pemesanan kantin berbasis web dengan banyak Tenant. Cust
 | Jonathan Steven Tjahjaputra | 5027251036 |
 | Donnavie Aulia | 5027251093 |
 | Rido Patra Yudhistira Edwin | 5027251120 |
-| ~~*Bayu Kurniawan*~~ | ~~*5027241055*~~ |
 
 ## Peran dan Fitur
 
@@ -140,6 +139,14 @@ npm run admin:provision
 ```
 
 Password Admin dimasukkan secara interaktif dan tidak ditampilkan. Tidak ada kredensial Admin bawaan di source code. OTP Admin tidak dapat diuji end-to-end sampai layanan SMTP dan akun Admin environment tersebut siap.
+
+Untuk mengganti password Admin yang sudah ada, jalankan perintah berikut dari root proyek menggunakan terminal interaktif dan konfigurasi database yang benar:
+
+```bash
+npm run admin:password-reset
+```
+
+Masukkan e-mail Admin, lalu password baru dua kali. Password tidak ditampilkan dan hanya hash bcrypt yang disimpan. Perintah ini hanya berjalan jika tepat satu akun Admin terdaftar, memvalidasi e-mail terhadap akun tersebut, dan membatalkan OTP Admin yang masih aktif. Sesi yang sudah login tetap berlaku sampai token sesi kedaluwarsa (maksimal 60 menit); logout lalu login kembali setelah reset.
 
 ### Build dan deployment
 

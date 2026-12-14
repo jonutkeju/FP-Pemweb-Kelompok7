@@ -27,12 +27,12 @@ export function AdminLayout({ user, children }: AdminLayoutProps) {
     }`;
 
   return (
-    <div className="min-h-screen bg-[#f7f6f1] text-[#23332f]">
+    <div className="editorial-shell min-h-screen text-[#23332f]">
       <header className="sticky top-0 z-20 border-b border-[#e3e7de] bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
           <div className="flex items-center gap-3">
-            <div className="grid h-10 w-10 place-items-center rounded-xl bg-[#23332f] text-sm font-black text-white">
-              ADM
+            <div className="grid h-10 w-10 place-items-center rounded-xl border border-[#e6ddce] bg-[#fffdf8] p-1.5">
+              <img src="/icon.png" alt="" className="h-full w-full object-contain" />
             </div>
             <div>
               <h1 className="text-base font-extrabold tracking-tight text-[#21352c]">
